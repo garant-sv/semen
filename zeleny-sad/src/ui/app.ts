@@ -35,6 +35,9 @@ import {
 } from '../game/data';
 import {
   advance,
+  claimDailyChest,
+  ensureDaily,
+  nightRain,
   buyDecoration,
   advanceFair,
   answerQuiz,
@@ -89,6 +92,7 @@ import {
   setGardener,
   type Gardener,
 } from '../game/state';
+import { DAILY_CHEST_PETALS, DAILY_TEXT, dailyComplete, dailyDoneCount, dayKey } from '../game/daily';
 import { setTelemetryEnabled, setTelemetryGrade, telemetryEnabled, track, trackQuest } from '../telemetry';
 import {
   exportSave,
@@ -121,6 +125,7 @@ import {
   meetScene,
   petArt,
   petalIcon,
+  chestIcon,
   plantIcon,
   seedArt,
   starIcon,
@@ -227,6 +232,7 @@ function highlightWord(masked: string, answer: string): string {
   return `${escapeWord(masked.slice(0, k))}${ins}${escapeWord(masked.slice(k + 1))}`;
 }
 
+const CHEST_ICON = chestIcon(30);
 /** The hint finger shows up after this much quiet time. */
 const FINGER_AFTER_MS = 8000;
 /** Grades 4–5: the finger helps only in the first quests and waits longer. */
@@ -267,6 +273,10 @@ export class App {
   private lastInputAt = 0;
   /** Whether the request on the board already had all its flowers (to announce it only once). */
   private orderWasReady = false;
+  /** Today's tasks already done (to say «поручение выполнено» once for each). */
+  private dailyDoneShown = 0;
+  /** The garden had its «night rain» while the child was away (for the welcome words). */
+  private rained = false;
   /** Where the focus was before a window opened (it goes back there when the window closes). */
   private sheetReturnFocus: HTMLElement | null = null;
   /** Garden news waiting for the open window to close (see announce). */
@@ -331,6 +341,7 @@ export class App {
   <div class="petals" id="petalsBox"><span class="sr-only">Лепестки:</span>${petalIcon(26)}<b id="petals">0</b></div>
   <h1 class="title">Зелёный сад</h1>
   <div class="hud-right">
+    <button class="daily-btn" id="dailyBtn" type="button" hidden aria-label="Поручения на сегодня">${CHEST_ICON}<span class="daily-count" id="dailyCount">0/3</span></button>
     <button class="mute-btn" id="muteBtn" type="button" aria-pressed="false" aria-label="Выключить звук">${ICONS.speaker}<svg class="mute-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4Z" fill="currentColor"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
     <button class="listik-btn" id="listikBtn" type="button" aria-label="Листик: задание">${listik(46)}</button>
   </div>
@@ -436,6 +447,7 @@ export class App {
     this.root.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((b) =>
       b.addEventListener('click', () => this.onNav(b.dataset.nav!)),
     );
+    $(this.root, '#dailyBtn').addEventListener('click', () => this.showDaily());
     $(this.root, '#listikBtn').addEventListener('click', () => {
       if (this.state.quiz.pending) return this.showQuiz();
       this.questCollapsed = !this.questCollapsed;
@@ -465,6 +477,12 @@ export class App {
           this.tickTimer = window.setInterval(() => this.refresh(false), 1000);
         }
         const greet = this.now() - this.hiddenAt > 30_000;
+        const rain = this.readOnly ? [] : nightRain(this.state, this.hiddenAt, this.now());
+        if (rain.length) {
+          this.rained = true;
+          this.awayChanges.push(...rain);
+          this.persist();
+        }
         this.refresh(greet);
         if (!greet) this.awayChanges = [];
       }
@@ -541,9 +559,14 @@ export class App {
       ya: /YaBrowser/.test(navigator.userAgent),
     });
     const now = this.now();
-    const changes = advance(this.state, now);
+    const rain = loaded.status === 'ok' ? nightRain(this.state, this.state.seenAt ?? this.state.updatedAt, now) : [];
+    this.rained = rain.length > 0;
+    const changes = [...rain, ...advance(this.state, now)];
     const done = checkQuests(this.state, now);
     ensureOrder(this.state, Math.random);
+    const newDay = ensureDaily(this.state, now, Math.random);
+    this.dailyDoneShown = dailyDoneCount(this.state.daily, now);
+    if (newDay) window.setTimeout(() => this.announce('Листик приготовил поручения на сегодня! Нажми на сундучок вверху.'), 2500);
     // Badges earned before this version (or offline) are recorded silently.
     newBadges(this.state);
     if (this.compact && this.state.questIndex > 0) this.questCollapsed = true;
@@ -609,6 +632,7 @@ export class App {
     const quiz = checkQuiz(this.state);
     const fairOpened = advanceFair(this.state, now);
     const badges = newBadges(this.state);
+    const newDay = ensureDaily(this.state, now, Math.random);
     this.persist();
     this.render();
     if (done.length) window.setTimeout(() => this.showQuestDone(done), 650);
@@ -622,6 +646,24 @@ export class App {
         this.fx(ringFx(STALL.x, STALL.y - 40, '#FFF3B8', 40));
       }, done.length ? 2200 : 600);
     }
+    if (newDay) {
+      this.dailyDoneShown = 0;
+      window.setTimeout(() => {
+        this.announce('Листик приготовил поручения на сегодня! Нажми на сундучок вверху.');
+        $(this.root, '#dailyBtn').classList.add('hop');
+        window.setTimeout(() => $(this.root, '#dailyBtn').classList.remove('hop'), 1700);
+      }, done.length ? 2600 : 900);
+    }
+    const dailyDone = dailyDoneCount(this.state.daily, now);
+    if (dailyDone > this.dailyDoneShown) {
+      const total = this.state.daily?.tasks.length ?? 3;
+      window.setTimeout(() => {
+        this.announce(dailyDone >= total ? 'Все поручения на сегодня выполнены! Открой сундучок вверху.' : `Поручение выполнено! Осталось: ${total - dailyDone}.`);
+        $(this.root, '#dailyBtn').classList.add('hop');
+        window.setTimeout(() => $(this.root, '#dailyBtn').classList.remove('hop'), 1700);
+      }, 700);
+    }
+    this.dailyDoneShown = dailyDone;
     // The guest's request is fulfilled: say so once, so the child knows to go to the board.
     const ready = orderComplete(this.state);
     if (ready && !this.orderWasReady) window.setTimeout(() => this.announce('Листик: цветов для просьбы хватает! Отнеси их гостю — нажми на доску у ручья.'), 400);
@@ -636,6 +678,7 @@ export class App {
 
   private persist() {
     if (this.readOnly) return;
+    this.state.seenAt = this.now();
     const r = saveGame(this.storage, this.state);
     if (r.ok) {
       if (this.saveError) this.setSaveError(null);
@@ -662,7 +705,10 @@ export class App {
   private welcomeBack(changes: GrowthChange[]) {
     if (!changes.length) return;
     const bloomed = [...new Set(changes.filter((c) => c.stage === 3).map((c) => PLANTS[c.plant].name.toLowerCase()))];
-    if (bloomed.length) this.announce(`Пока тебя не было, всё выросло! Можно собирать: ${bloomed.join(', ')}.`);
+    const rain = this.rained;
+    this.rained = false;
+    if (bloomed.length)
+      this.announce(`${rain ? 'Пока тебя не было, прошёл тёплый дождь, и всё выросло!' : 'Пока тебя не было, всё выросло!'} Можно собирать: ${bloomed.join(', ')}.`);
     else this.announce('Пока тебя не было, растения подросли и ждут полива.');
   }
 
@@ -692,6 +738,20 @@ export class App {
     this.phase = dayPhase(new Date(now).getHours());
     this.setLayer('sky', $(this.root, '#l-sky'), skySVG(this.phase));
     this.setLayer('lights', $(this.root, '#l-lights'), this.phase === 'day' ? '' : lightsSVG(this.lightSpots()));
+    const daily = s.daily && s.daily.day === dayKey(now) ? s.daily : null;
+    const dailyBtn = $(this.root, '#dailyBtn');
+    dailyBtn.hidden = !daily;
+    this.root.querySelector('header.hud')?.classList.toggle('with-daily', Boolean(daily));
+    if (daily) {
+      const n = dailyDoneCount(daily, now);
+      $(this.root, '#dailyCount').textContent = daily.claimed ? '✓' : `${n}/${daily.tasks.length}`;
+      dailyBtn.classList.toggle('ready', dailyComplete(daily, now) && !daily.claimed);
+      dailyBtn.classList.toggle('claimed', daily.claimed);
+      dailyBtn.setAttribute(
+        'aria-label',
+        daily.claimed ? 'Поручения на сегодня: все выполнены' : dailyComplete(daily, now) ? 'Поручения выполнены: открой сундучок!' : `Поручения на сегодня: выполнено ${n} из ${daily.tasks.length}`,
+      );
+    }
     $(this.root, '#listikBtn').classList.toggle('has-question', s.quiz.pending);
     $(this.root, '#listikBtn').setAttribute('aria-label', s.quiz.pending ? 'Листик: у меня вопрос!' : 'Листик: задание');
     this.setLayer('pond', $(this.root, '#l-pond'), pondSVG(s.restored.pond));
@@ -1535,10 +1595,60 @@ ${enough ? '' : `<p class="muted center">Не хватает ${petalsWord(def.pr
         this.autoSay(said);
         $(box, '[data-act="ok"]').addEventListener('click', () => this.closeSheet());
         box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        if (r.rained) this.toast('Листик позвал дождик: все грядки, что ждали воды, политы!');
         this.commit();
         this.bumpPetals();
       }),
     );
+  }
+
+  // ------------------------------------------------------------ daily tasks
+
+  private showDaily() {
+    const s = this.state;
+    const now = this.now();
+    ensureDaily(s, now, Math.random);
+    const d = s.daily;
+    if (!d || d.day !== dayKey(now)) return;
+    play('tap');
+    const complete = dailyComplete(d, now);
+    const items = d.tasks
+      .map((t) => {
+        const ok = t.have >= t.need;
+        return `<li class="${ok ? 'done' : ''}"><span><b>${DAILY_TEXT[t.kind]}</b> ${t.have} из ${t.need}</span><span class="bar" aria-hidden="true"><i style="width:${Math.round((t.have / t.need) * 100)}%"></i></span>${ok ? ICONS.check : ''}</li>`;
+      })
+      .join('');
+    const said = `Поручения на сегодня. ${d.tasks.map((t) => `${DAILY_TEXT[t.kind]}: ${t.have} из ${t.need}.`).join(' ')}`;
+    const bottom = d.claimed
+      ? `<p class="center"><b>Сундучок открыт!</b> Новые поручения будут завтра.</p><button type="button" class="btn primary wide" data-act="ok">Хорошо</button>`
+      : complete
+        ? `<button type="button" class="btn primary wide big" data-act="chest">Открыть сундучок</button>`
+        : `<p class="muted">Выполни все три — и откроется сундучок: ${petalsWord(DAILY_CHEST_PETALS)} и золотое семечко.</p><button type="button" class="btn primary wide" data-act="ok">В сад!</button>`;
+    const sheet = this.openSheet(`<div class="sheet-hero${complete && !d.claimed ? ' hero-hop' : ''}">${chestIcon(88, d.claimed)}</div><p class="eyebrow">Поручения Листика</p><h2>На сегодня${this.speakBtn(said)}</h2>
+<ul class="daily-items">${items}</ul>
+${bottom}
+${d.chests ? `<p class="muted small center">Открыто сундучков: ${d.chests}.</p>` : ''}`);
+    sheet.querySelector('[data-act="ok"]')?.addEventListener('click', () => this.closeSheet());
+    sheet.querySelector('[data-act="chest"]')?.addEventListener('click', () => {
+      const r = claimDailyChest(this.state, this.now());
+      if (!r.ok) {
+        this.toast(r.reason, 'warn');
+        return;
+      }
+      track('daily', { n: this.state.daily?.chests ?? 0 });
+      play('quest');
+      this.confetti();
+      this.commit();
+      this.bumpPetals();
+      this.closeSheet();
+      window.setTimeout(
+        () =>
+          this.openSheet(
+            `<div class="sheet-hero hero-hop">${chestIcon(96, true)}</div><p class="eyebrow">Сундучок Листика</p><h2>Ты молодец!</h2><div class="chips"><span class="chip">${petalIcon(18)} +${r.petals}</span><span class="chip">Золотое семечко</span></div><p>Следующее семечко, которое ты посадишь, вырастет золотым. Новые поручения — завтра!</p><button type="button" class="btn primary wide" data-act="ok">Ура!</button>`,
+          ).querySelector('[data-act="ok"]')?.addEventListener('click', () => this.closeSheet()),
+        250,
+      );
+    });
   }
 
   // ------------------------------------------------------------ signs (Russian)
@@ -1579,6 +1689,13 @@ ${enough ? '' : `<p class="muted center">Не хватает ${petalsWord(def.pr
         box.innerHTML = `<b>${r.correct ? `Верно! +${r.petals}` : `Правильно: ${r.answer === NO_LETTER ? 'без буквы' : `«${r.answer}»`}. +${r.petals} за старание`}${this.speakBtn(said)}</b><p></p><button type="button" class="btn primary wide" data-act="ok">${r.correct ? 'Ура!' : 'Понятно'}</button>`;
         $(box, 'p').textContent = w.why;
         $(sheet, '[data-result]').replaceChildren(box);
+        if (r.magic) {
+          const pos = plotPos(i);
+          window.setTimeout(() => {
+            this.fx(wateringFx(pos.x, pos.y - 10));
+            this.toast('Волшебная вода! Грядка с табличкой подросла.');
+          }, 300);
+        }
         this.autoSay(said);
         $(box, '[data-act="ok"]').addEventListener('click', () => this.closeSheet());
         play(r.correct ? 'quest' : 'tap');

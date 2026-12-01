@@ -1,10 +1,10 @@
 /* Service worker for «Зелёный сад». Generated at build time from src/sw/sw-template.js. */
-const VERSION = 'b4623c6dad03';
+const VERSION = '496c44b6fc93';
 const CACHE = 'green-garden-' + VERSION;
 const PRECACHE = [
   "./",
-  "./assets/index-B45p6p_n.js",
-  "./assets/index-BfOsvgBj.css",
+  "./assets/index-B-weU-zc.js",
+  "./assets/index-Pjp3RTcz.css",
   "./icons/apple-touch-icon.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",

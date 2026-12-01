@@ -791,3 +791,12 @@ export function hatIcon(hat: Hat, outfit: string, size = 44): string {
 export function seedArt(): string {
   return `${shadow(8, 2.6, 2)}<g class="seed-bob"><circle r="13" cy="-7" fill="#FFF3B8" opacity=".55"/><g transform="translate(0 -7) rotate(-20)"><path d="M0 -8 Q6 -3 0 8 Q-6 -3 0 -8Z" fill="#3B3328" stroke="#1F1A14" stroke-width=".8"/><path d="M-1.5 -5 L-1.5 5 M1.5 -5 L1.5 5" stroke="#E8E2D2" stroke-width=".9" opacity=".85"/></g><path d="M10 -18 l1.2 3 3 1.2 -3 1.2 -1.2 3 -1.2 -3 -3 -1.2 3 -1.2Z" fill="#FFE27A"/></g>`;
 }
+
+/** Listik's chest for the day's tasks: closed, or open with golden petals inside. */
+export function chestIcon(size = 40, open = false): string {
+  const line = '#6E4321';
+  const lid = open
+    ? `<path d="M10 25 L15 8 h34 l5 17 Z" fill="#8E5A2C" stroke="${line}" stroke-width="2.4" stroke-linejoin="round"/><ellipse cx="32" cy="27" rx="20" ry="6" fill="#FFE9A3"/><circle cx="24" cy="26" r="4" fill="#F2C14E" stroke="#C48A1C" stroke-width="1.2"/><circle cx="33" cy="24" r="4.4" fill="#F2C14E" stroke="#C48A1C" stroke-width="1.2"/><circle cx="41" cy="27" r="3.6" fill="#F2C14E" stroke="#C48A1C" stroke-width="1.2"/>`
+    : `<path d="M8 30 V22 a10 10 0 0 1 10 -10 h28 a10 10 0 0 1 10 10 v8 Z" fill="#CF8A4A" stroke="${line}" stroke-width="2.4" stroke-linejoin="round"/><rect x="17" y="12" width="5" height="18" fill="#F2C14E"/><rect x="42" y="12" width="5" height="18" fill="#F2C14E"/>`;
+  return `<svg class="chest-svg" width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true">${lid}<rect x="8" y="29" width="48" height="27" rx="4" fill="#B8763E" stroke="${line}" stroke-width="2.4"/><rect x="17" y="29" width="5" height="27" fill="#F2C14E"/><rect x="42" y="29" width="5" height="27" fill="#F2C14E"/>${open ? '' : `<rect x="27" y="25" width="10" height="12" rx="2.5" fill="#F2C14E" stroke="${line}" stroke-width="1.8"/><circle cx="32" cy="30" r="1.8" fill="${line}"/>`}</svg>`;
+}

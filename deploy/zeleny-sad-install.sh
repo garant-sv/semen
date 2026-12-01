@@ -289,7 +289,7 @@ import json, re, sys, urllib.parse
 KEYS = {'e', 't', 'g', 'id', 'ok', 'pick', 'n', 'k', 'lvl', 'r', 'hint', 'ans', 'want', 'len', 'sep',
         'st', 'mig', 'q', 'pwa', 'w', 'ua', 'ya', 'first', 'named', 'hat', 'pet', 'kind', 'msg', 'at'}
 EVENTS = {'start', 'save_error', 'seeds', 'gardener', 'quiz', 'sign', 'fair', 'fair_bad', 'fair_try',
-          'profile', 'quest', 'error'}
+          'profile', 'quest', 'error', 'daily'}
 DEV = re.compile(r'^[0-9a-f]{12}$')
 VER = re.compile(r'^[0-9A-Za-z.\-]{1,24}$')
 MAX_PER_DEV = 3000
