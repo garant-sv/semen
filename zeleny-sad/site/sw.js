@@ -1,9 +1,9 @@
 /* Service worker for «Зелёный сад». Generated at build time from src/sw/sw-template.js. */
-const VERSION = '496c44b6fc93';
+const VERSION = '1e7ed808266d';
 const CACHE = 'green-garden-' + VERSION;
 const PRECACHE = [
   "./",
-  "./assets/index-B-weU-zc.js",
+  "./assets/index-Ch7QVPlE.js",
   "./assets/index-Pjp3RTcz.css",
   "./icons/apple-touch-icon.png",
   "./icons/icon-192.png",
@@ -15,9 +15,9 @@ const PRECACHE = [
 // Listik's recorded voice: one big file, kept in its own cache across game updates, so a new
 // version of the game does not download it again. Only a new recording (new file name) replaces it.
 const VOICE_CACHE = 'gg-voice';
-const VOICE_PACKS = ["pack-6c637b595cb4.txt","pack-81b729d705f0.txt"];
+const VOICE_PACKS = ["pack-061e1e78b3ff.txt","pack-6c637b595cb4.txt"];
 // voice.json with its content hash: a new recording gets a new key, the old one is removed.
-const VOICE_INDEX = "voice.json?v=30b466a7fcc0";
+const VOICE_INDEX = "voice.json?v=2e95956533f7";
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
