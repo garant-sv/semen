@@ -1,5 +1,5 @@
 """Several takes of a few phrases, to pick the liveliest by ear or by numbers:
-takes.py phrases.json outdir [rates]   (rates like 1.0,0.9; Vosk speaks a bit differently every take)
+takes.py phrases.json outdir [rates]   (rates like 1.0,0.9 times the model's own speed; every take differs a bit)
 Writes <clip id>-r<rate>-<n>.wav, finished the same way as gen.py, and takes.json."""
 import json, os, sys
 import soundfile as sf
@@ -15,6 +15,7 @@ if __name__ == '__main__':
     rates = [float(x) for x in (sys.argv[3] if len(sys.argv) > 3 else '1.0').split(',')]
     os.makedirs(out, exist_ok=True)
     v = Vosk()
+    base = v.model.config['inference'].get('speech_rate', 1.0)
     done = []
     for u in units:
         say = fix(spell(u['text']))
@@ -22,7 +23,7 @@ if __name__ == '__main__':
         text = v.prepare(say)
         for r in rates:
             for n in range(TAKES):
-                a = v.synth.synth_audio(text, SPEAKER_ID, speech_rate=r).astype('float32') / 32768
+                a = v.synth.synth_audio(text, SPEAKER_ID, speech_rate=base * r).astype('float32') / 32768
                 name = f'{cid}-r{r}-{n}.wav'
                 sf.write(f'{out}/{name}', finish(a), SR)
                 done.append({**u, 'say': say, 'id': cid, 'rate': r, 'take': n, 'file': name})
