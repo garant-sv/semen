@@ -8,6 +8,7 @@ import { WORDS, viewWord } from '../../src/game/russian';
 import { forPhoneVoice, speechText } from '../../src/ui/voice';
 import { recordedParts, type VoiceIndex } from '../../src/ui/voice-pack';
 import { pieceKey, speechPieces } from '../../src/ui/voice-units';
+import { DAILY_SENTENCES } from '../../src/game/daily';
 
 const index = JSON.parse(readFileSync(join(__dirname, '../../public/voice/voice.json'), 'utf8')) as VoiceIndex;
 const missing = (html: string) => speechPieces(speechText(html)).filter((p) => !index.clips[pieceKey(p.text)]).map((p) => p.text);
@@ -47,6 +48,7 @@ describe('0.8: Listik’s recorded voice', () => {
       ...WORDS.map((w) => `Верно! ${viewWord(w).full}. ${w.why}`),
       ...GUEST_IDS.map((id) => GUESTS[id].fact),
       ...PLANT_IDS.map((id) => PLANTS[id].fact),
+      ...DAILY_SENTENCES,
     ];
     expect(texts.flatMap(missing)).toEqual([]);
   });
