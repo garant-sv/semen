@@ -77,3 +77,23 @@ export function countDaily(d: Daily | undefined, kind: DailyKind, now: number, n
   const t = d.tasks.find((x) => x.kind === kind && x.have < x.need);
   if (t) t.have = Math.min(t.need, t.have + n);
 }
+
+/** What Listik says aloud for the day's list: whole sentences without numbers, so they can be recorded. */
+export const DAILY_SAY = {
+  title: 'Поручения Листика на сегодня.',
+  task: (k: DailyKind, done: boolean) => (done ? `${DAILY_TEXT[k]} — готово!` : `${DAILY_TEXT[k]}.`),
+  todo: 'Выполни все три — и откроется сундучок с лепестками и золотым семечком.',
+  ready: 'Все поручения выполнены! Открой сундучок.',
+  claimed: 'Сундучок открыт! Новые поручения будут завтра.',
+  chest: 'Ты молодец! Следующее семечко, которое ты посадишь, вырастет золотым. Новые поручения — завтра!',
+};
+
+/** Every sentence of DAILY_SAY (for recording the voice and for its test). */
+export const DAILY_SENTENCES: string[] = [
+  DAILY_SAY.title,
+  ...DAILY_KINDS.flatMap((k) => [DAILY_SAY.task(k, false), DAILY_SAY.task(k, true)]),
+  DAILY_SAY.todo,
+  DAILY_SAY.ready,
+  DAILY_SAY.claimed,
+  DAILY_SAY.chest,
+];

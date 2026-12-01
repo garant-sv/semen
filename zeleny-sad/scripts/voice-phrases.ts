@@ -9,6 +9,7 @@ import { KINDS_BY_GRADE, LEVELS_BY_GRADE, makeProblem } from '../src/game/math';
 import { QUESTIONS, questionGrades } from '../src/game/quiz';
 import { NO_LETTER, WORDS, viewWord, wordsForGrade } from '../src/game/russian';
 import { speechText } from '../src/ui/voice';
+import { DAILY_SENTENCES } from '../src/game/daily';
 import { pieceKey, speechPieces } from '../src/ui/voice-units';
 
 interface Unit {
@@ -28,6 +29,9 @@ const add = (html: string, kind: string, grade = 2) => {
     else if (grade < old.grade) old.grade = grade;
   }
 };
+
+// Daily tasks: the list and the chest.
+for (const t of DAILY_SENTENCES) add(t, 'daily');
 
 // Menu: reading aloud switched on.
 add('Привет! Теперь я буду читать тебе вслух. Нажми на кнопку с динамиком, чтобы послушать ещё раз.', 'menu');

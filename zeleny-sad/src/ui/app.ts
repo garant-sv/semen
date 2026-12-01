@@ -92,7 +92,7 @@ import {
   setGardener,
   type Gardener,
 } from '../game/state';
-import { DAILY_CHEST_PETALS, DAILY_TEXT, dailyComplete, dailyDoneCount, dayKey } from '../game/daily';
+import { DAILY_CHEST_PETALS, DAILY_SAY, DAILY_TEXT, dailyComplete, dailyDoneCount, dayKey } from '../game/daily';
 import { setTelemetryEnabled, setTelemetryGrade, telemetryEnabled, track, trackQuest } from '../telemetry';
 import {
   exportSave,
@@ -1618,7 +1618,7 @@ ${enough ? '' : `<p class="muted center">Не хватает ${petalsWord(def.pr
         return `<li class="${ok ? 'done' : ''}"><span><b>${DAILY_TEXT[t.kind]}</b> ${t.have} из ${t.need}</span><span class="bar" aria-hidden="true"><i style="width:${Math.round((t.have / t.need) * 100)}%"></i></span>${ok ? ICONS.check : ''}</li>`;
       })
       .join('');
-    const said = `Поручения на сегодня. ${d.tasks.map((t) => `${DAILY_TEXT[t.kind]}: ${t.have} из ${t.need}.`).join(' ')}`;
+    const said = [DAILY_SAY.title, ...d.tasks.map((t) => DAILY_SAY.task(t.kind, t.have >= t.need)), d.claimed ? DAILY_SAY.claimed : complete ? DAILY_SAY.ready : DAILY_SAY.todo].join(' ');
     const bottom = d.claimed
       ? `<p class="center"><b>Сундучок открыт!</b> Новые поручения будут завтра.</p><button type="button" class="btn primary wide" data-act="ok">Хорошо</button>`
       : complete
@@ -1628,6 +1628,7 @@ ${enough ? '' : `<p class="muted center">Не хватает ${petalsWord(def.pr
 <ul class="daily-items">${items}</ul>
 ${bottom}
 ${d.chests ? `<p class="muted small center">Открыто сундучков: ${d.chests}.</p>` : ''}`);
+    this.autoSay(said);
     sheet.querySelector('[data-act="ok"]')?.addEventListener('click', () => this.closeSheet());
     sheet.querySelector('[data-act="chest"]')?.addEventListener('click', () => {
       const r = claimDailyChest(this.state, this.now());
@@ -1644,7 +1645,7 @@ ${d.chests ? `<p class="muted small center">Открыто сундучков: $
       window.setTimeout(
         () =>
           this.openSheet(
-            `<div class="sheet-hero hero-hop">${chestIcon(96, true)}</div><p class="eyebrow">Сундучок Листика</p><h2>Ты молодец!</h2><div class="chips"><span class="chip">${petalIcon(18)} +${r.petals}</span><span class="chip">Золотое семечко</span></div><p>Следующее семечко, которое ты посадишь, вырастет золотым. Новые поручения — завтра!</p><button type="button" class="btn primary wide" data-act="ok">Ура!</button>`,
+            `<div class="sheet-hero hero-hop">${chestIcon(96, true)}</div><p class="eyebrow">Сундучок Листика</p><h2>Ты молодец!</h2><div class="chips"><span class="chip">${petalIcon(18)} +${r.petals}</span><span class="chip">Золотое семечко</span></div><p>Следующее семечко, которое ты посадишь, вырастет золотым. Новые поручения — завтра!${this.speakBtn(DAILY_SAY.chest)}</p><button type="button" class="btn primary wide" data-act="ok">Ура!</button>`,
           ).querySelector('[data-act="ok"]')?.addEventListener('click', () => this.closeSheet()),
         250,
       );
