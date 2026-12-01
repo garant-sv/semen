@@ -86,7 +86,7 @@ test('full first loop: plant, water, grow, harvest, collection', async ({ page }
   await expect(page.locator('.quest-title')).toContainText('Задание 4 из 18');
 });
 
-test('growth is recalculated after time away; plants wait instead of dying', async ({ page }) => {
+test('growth is recalculated after time away; after a long break the night rain makes the garden ready', async ({ page }) => {
   await start(page);
   await page.locator('[data-plot="1"]').click();
   await page.locator('[data-plant="daisy"]').click();
@@ -100,8 +100,9 @@ test('growth is recalculated after time away; plants wait instead of dying', asy
   await page.clock.setSystemTime(new Date('2026-11-04T10:00:00'));
   await page.goto('/');
   await noGuests(page);
-  await expect(page.locator('.toast').first()).toContainText('подросли');
-  await expect(page.locator('[data-plot="1"]')).toHaveClass(/st-thirsty/);
+  // Nothing withered: the warm rain finished every planted bed while the child was away.
+  await expect(page.locator('.toast').first()).toContainText('прошёл тёплый дождь');
+  await expect(page.locator('[data-plot="1"]')).toHaveClass(/st-ready/);
 });
 
 test('backup export and import', async ({ page }) => {
@@ -1107,4 +1108,54 @@ test('the voice index comes once, and the numbers for the fair wait until the fa
   await page.waitForTimeout(1500);
   expect(seen.filter((x) => x === 'voice.json')).toHaveLength(1);
   expect(seen.filter((x) => x.startsWith('pack-'))).toHaveLength(1);
+});
+
+test('daily tasks: a chest with three tasks; after a long break the garden is ready (night rain)', async ({ page }) => {
+  const now = new Date('2026-12-01T10:00:00').getTime();
+  await page.clock.install({ time: now });
+  const empty = { plant: null, stage: 0, wateredAt: null, plantedAt: null, golden: false, sign: null };
+  const plots: Record<string, unknown>[] = Array.from({ length: 19 }, () => ({ ...empty }));
+  plots[0] = { plant: 'daisy', stage: 1, wateredAt: null, plantedAt: now - 3 * 3600_000, golden: false, sign: null };
+  const save = {
+    version: 9, createdAt: now - 86400_000, updatedAt: now - 3 * 3600_000, seenAt: now - 3 * 3600_000, petals: 40,
+    unlockedPlants: ['daisy'], openPlots: 3, plots,
+    restored: { bridge: true, pond: false, veg: false, tundra: false, taiga: false, steppe: false },
+    decor: { owned: {}, placed: [] }, collection: { daisy: { firstAt: now, count: 3 } }, golden: {}, guests: {}, order: null, ordersDone: 0, questIndex: 6,
+    stats: { planted: { daisy: 3 }, watered: 9, harvested: 3, sinceGolden: 0, sinceQuiz: 0 },
+    badges: [], quiz: { pending: false, solved: [], correct: 0, asked: 3 },
+    profile: { nick: '', grade: 4 }, gardener: { skin: 0, hat: 'straw', outfit: 0, pet: 'hedgehog' },
+    settings: { sound: false },
+  };
+  await page.addInitScript((s) => {
+    if (sessionStorage.getItem('seeded')) return;
+    sessionStorage.setItem('seeded', '1');
+    localStorage.setItem('green-garden/save', s);
+  }, JSON.stringify(save));
+  await page.goto('/');
+  await noGuests(page);
+  // Night rain: the daisy that was waiting for water is ready to pick.
+  await expect(page.locator('[data-plot="0"]')).toHaveClass(/st-ready/);
+  await expect(page.locator('.toast').filter({ hasText: 'прошёл тёплый дождь' })).toBeVisible();
+  const chest = page.locator('#dailyBtn');
+  await expect(chest).toBeVisible();
+  await expect(chest).toContainText('0/3');
+  await chest.click();
+  await expect(page.getByRole('heading', { name: /На сегодня/ })).toBeVisible();
+  await expect(page.locator('.daily-items li')).toHaveCount(3);
+  await shots(page, '40-daily');
+  await page.getByRole('button', { name: 'В сад!' }).click();
+  // All three done (as if played): the chest opens, petals and a golden seed.
+  await page.evaluate(() => {
+    const app = window.__gardenApp as unknown as { state: { daily: { tasks: { have: number; need: number }[] } }; render(): void };
+    for (const t of app.state.daily.tasks) t.have = t.need;
+    app.render();
+  });
+  await expect(chest).toHaveClass(/ready/);
+  await chest.click();
+  await page.getByRole('button', { name: 'Открыть сундучок' }).click();
+  await expect(page.getByRole('heading', { name: 'Ты молодец!' })).toBeVisible();
+  await shots(page, '41-chest');
+  await page.getByRole('button', { name: 'Ура!' }).click();
+  await expect(chest).toContainText('✓');
+  await expect(page.locator('#petals')).toHaveText('55');
 });

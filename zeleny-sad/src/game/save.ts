@@ -5,6 +5,7 @@ import { DECO_IDS, GUEST_IDS, LANDMARK_IDS, PLANT_IDS, PLOT_COUNT, QUESTS, SLOT_
 import { BADGE_IDS } from './badges';
 import { QUESTIONS, type Grade } from './quiz';
 import { WORDS } from './russian';
+import { DAILY_KINDS, type DailyKind } from './daily';
 
 const WORD_IDS = WORDS.map((w) => w.id);
 import {
@@ -299,6 +300,19 @@ export function sanitize(raw: Raw, now: number): GameState {
     asked: Math.floor(num(quiz.asked, 0)),
     ...(Array.isArray(quiz.recent) ? { recent: quiz.recent.filter((q): q is string => qids.includes(q as string)).slice(-4) } : {}),
   };
+
+  const daily = isObj(raw.daily) ? raw.daily : null;
+  if (daily && typeof daily.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(daily.day)) {
+    const tasks = (Array.isArray(daily.tasks) ? daily.tasks : [])
+      .filter((t): t is Record<string, unknown> => isObj(t) && DAILY_KINDS.includes(t.kind as DailyKind))
+      .slice(0, 3)
+      .map((t) => {
+        const need = Math.floor(num(t.need, 1, 1, 50));
+        return { kind: t.kind as DailyKind, need, have: Math.floor(num(t.have, 0, 0, need)) };
+      });
+    s.daily = { day: daily.day, tasks, claimed: daily.claimed === true, chests: Math.floor(num(daily.chests, 0, 0, 100_000)) };
+  }
+  if (typeof raw.seenAt === 'number') s.seenAt = num(raw.seenAt, 0);
 
   const settings = isObj(raw.settings) ? raw.settings : {};
   s.settings.sound = settings.sound !== false;

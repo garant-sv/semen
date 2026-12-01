@@ -33,6 +33,7 @@ import {
   type Stage,
 } from './data';
 import { FAIR_EASE_AFTER_MISSES, FAIR_EVERY_SEC, FAIR_FROM_QUEST, FAIR_HARDER_AFTER_STREAK, FAIR_QUEUE, fairLevel, plural } from './math';
+import { DAILY_CHEST_PETALS, DAILY_FROM_QUEST, NIGHT_RAIN_AFTER_MS, countDaily, dailyComplete, dayKey, makeDailyTasks, type Daily } from './daily';
 import { RUS_FROM_QUEST, RUS_REWARD, RUS_TRY_REWARD, WORDS, viewWord, wordsForGrade } from './russian';
 import { QUESTIONS, QUIZ_EVERY, QUIZ_FROM_QUEST, QUIZ_REWARD, QUIZ_TRY_REWARD, questionGrades, type Grade, type Question } from './quiz';
 
@@ -141,6 +142,10 @@ export interface GameState {
     /** First tries in a row (resets on any other result). */
     streak: number;
   };
+  /** «Поручения Листика на сегодня» (none until DAILY_FROM_QUEST). */
+  daily?: Daily;
+  /** When the child last had the game open (for the «night rain»). */
+  seenAt?: number;
   settings: {
     sound: boolean;
     /** «Живое 2,5D»: the garden moves a little when the phone is tilted. */
@@ -284,6 +289,7 @@ export function water(s: GameState, index: number, now: number): Ok | Fail {
   if (status !== 'thirsty') return fail('Сейчас поливать не нужно.');
   s.plots[index].wateredAt = now;
   s.stats.watered += 1;
+  countDaily(s.daily, 'water', now);
   s.updatedAt = now;
   return { ok: true };
 }
@@ -307,6 +313,7 @@ export function harvest(
   s.petals += petals;
   s.stats.harvested += 1;
   s.stats.sinceQuiz += 1;
+  countDaily(s.daily, 'harvest', now);
   if (s.order) {
     const item = s.order.items.find((it) => it.plant === plant && it.have < it.need);
     if (item) item.have += 1;
@@ -591,7 +598,11 @@ export function pickQuestion(s: GameState, rand: () => number): Question {
   return pool[Math.min(pool.length - 1, Math.floor(rand() * pool.length))];
 }
 
-export function answerQuiz(s: GameState, id: string, answer: string, now: number): Ok<{ correct: boolean; petals: number }> | Fail {
+/**
+ * A right answer to Listik brings a little rain: every bed waiting for water is watered at once.
+ * A wrong one takes nothing away.
+ */
+export function answerQuiz(s: GameState, id: string, answer: string, now: number): Ok<{ correct: boolean; petals: number; rained: number }> | Fail {
   const q = QUESTIONS.find((x) => x.id === id);
   if (!q) return fail('Нет такого вопроса.');
   const correct = answer === q.options[0];
@@ -599,13 +610,21 @@ export function answerQuiz(s: GameState, id: string, answer: string, now: number
   s.quiz.pending = false;
   s.quiz.asked += 1;
   s.quiz.recent = [...(s.quiz.recent ?? []).filter((x) => x !== id), id].slice(-QUIZ_RECENT);
+  let rained = 0;
   if (correct) {
     s.quiz.correct += 1;
     if (!s.quiz.solved.includes(id)) s.quiz.solved.push(id);
+    advance(s, now);
+    s.plots.forEach((p, i) => {
+      if (plotStatus(s, i, now) !== 'thirsty') return;
+      p.wateredAt = now;
+      rained += 1;
+    });
   }
+  countDaily(s.daily, 'quiz', now);
   s.petals += petals;
   s.updatedAt = now;
-  return { ok: true, correct, petals };
+  return { ok: true, correct, petals, rained };
 }
 
 // ---------------------------------------------------------------- signs (Russian)
@@ -625,7 +644,7 @@ export function answerSign(
   index: number,
   option: string,
   now: number,
-): Ok<{ correct: boolean; petals: number; answer: string }> | Fail {
+): Ok<{ correct: boolean; petals: number; answer: string; magic: boolean }> | Fail {
   const sign = s.plots[index]?.sign;
   if (!sign || sign.solved) return fail('Здесь нет таблички.');
   const w = WORDS.find((x) => x.id === sign.id);
@@ -635,13 +654,23 @@ export function answerSign(
   const petals = correct ? RUS_REWARD : RUS_TRY_REWARD;
   sign.solved = true;
   s.rus.total += 1;
+  // «Волшебная вода»: the right letter finishes the bed's current stage at once.
+  let magic = false;
   if (correct) {
     s.rus.correct += 1;
     if (!s.rus.learned.includes(w.id)) s.rus.learned.push(w.id);
+    advance(s, now);
+    const p = s.plots[index];
+    if (p.plant && p.stage < 3) {
+      p.stage = (p.stage + 1) as Stage;
+      p.wateredAt = null;
+      magic = true;
+    }
   }
+  countDaily(s.daily, 'sign', now);
   s.petals += petals;
   s.updatedAt = now;
-  return { ok: true, correct, petals, answer };
+  return { ok: true, correct, petals, answer, magic };
 }
 
 // ---------------------------------------------------------------- fair
@@ -695,7 +724,10 @@ export function serveCustomer(s: GameState, result: FairResult, now: number): Ok
   const petals = fairReward(level, result);
   if (f.queue >= FAIR_QUEUE) f.lastAt = now; // the timer restarts when a place frees up
   f.queue -= 1;
-  if (result !== 'failed') f.solved += 1;
+  if (result !== 'failed') {
+    f.solved += 1;
+    countDaily(s.daily, 'fair', now);
+  }
   if (result === 'first') f.firstTry += 1;
   // The level follows the child: stuck twice in a row — one step easier; three first tries — back up.
   f.misses = result === 'failed' ? f.misses + 1 : 0;
@@ -710,6 +742,49 @@ export function serveCustomer(s: GameState, result: FairResult, now: number): Ok
   s.petals += petals;
   s.updatedAt = now;
   return { ok: true, petals, level };
+}
+
+// ---------------------------------------------------------------- daily tasks
+
+/** New tasks when a new day has begun (from DAILY_FROM_QUEST on). Returns true when they are new. */
+export function ensureDaily(s: GameState, now: number, rand: () => number): boolean {
+  if (s.questIndex < DAILY_FROM_QUEST) return false;
+  const day = dayKey(now);
+  if (s.daily?.day === day) return false;
+  const tasks = makeDailyTasks(rand, { fair: fairAvailable(s), sign: s.questIndex >= RUS_FROM_QUEST, quiz: s.questIndex >= QUIZ_FROM_QUEST });
+  s.daily = { day, tasks, claimed: false, chests: s.daily?.chests ?? 0 };
+  return true;
+}
+
+/** The chest for all of today's tasks: petals, and the next seed blooms golden. */
+export function claimDailyChest(s: GameState, now: number): Ok<{ petals: number }> | Fail {
+  const d = s.daily;
+  if (!d || d.day !== dayKey(now)) return fail('На сегодня поручений нет.');
+  if (d.claimed) return fail('Сундучок уже открыт. Новые поручения будут завтра.');
+  if (!dailyComplete(d, now)) return fail('Сначала выполни все поручения.');
+  d.claimed = true;
+  d.chests += 1;
+  s.petals += DAILY_CHEST_PETALS;
+  s.stats.sinceGolden = GOLDEN_PITY;
+  s.updatedAt = now;
+  return { ok: true, petals: DAILY_CHEST_PETALS };
+}
+
+/**
+ * «Ночной дождь»: after a long break the child comes back to a garden that is ready to harvest,
+ * not to «waiting for water». Every planted bed blooms. Returns what changed.
+ */
+export function nightRain(s: GameState, since: number, now: number): GrowthChange[] {
+  if (!since || now - since < NIGHT_RAIN_AFTER_MS) return [];
+  const changes: GrowthChange[] = [];
+  s.plots.forEach((p, i) => {
+    if (!p.plant || p.stage >= 3 || plotStatus(s, i, now) === 'locked') return;
+    p.stage = 3;
+    p.wateredAt = null;
+    changes.push({ plot: i, plant: p.plant, stage: 3 });
+  });
+  if (changes.length) s.updatedAt = now;
+  return changes;
 }
 
 // ---------------------------------------------------------------- quests
