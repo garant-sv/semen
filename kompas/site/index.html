@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="description" content="Опросник интересов для детей 3–6 классов и разбор для родителей: какой профиль выбрать с 5 класса.">
+<title>Компас пятиклассника</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main class="sheet">
+<section id="start" class="stack">
+  <h1>Компас пятиклассника</h1>
+  <p class="lead">Короткая анкета и около сорока вопросов о том, что тебе нравится делать. Всё вместе займёт минут семь.</p>
+  <div class="field"><label for="f-name">Как тебя зовут?</label><input type="text" id="f-name" maxlength="40" autocomplete="off" placeholder="Имя"></div>
+  <div class="field"><label for="f-school">Где ты учишься?</label>
+    <select id="f-school"><option value="msk-548-zilart">Москва, школа № 548, корпус «Зиларт»</option><option value="">Другая школа</option></select></div>
+  <div class="field" id="f-other-wrap" hidden><label for="f-city">Город</label><input type="text" id="f-city" maxlength="60" autocomplete="off">
+    <label for="f-other">Школа: номер или название</label><input type="text" id="f-other" maxlength="80" autocomplete="off"></div>
+  <div class="field"><label for="f-grade">В каком ты классе?</label>
+    <select id="f-grade"><option value="3">3 класс</option><option value="4" selected>4 класс</option><option value="5">5 класс</option><option value="6">6 класс</option></select></div>
+  <p class="err" id="f-err" hidden></p>
+  <button class="go" id="btn-start" type="button">Дальше</button>
+  <ul class="rules">
+    <li>Правильных и неправильных ответов нет.</li>
+    <li>Отвечай так, как чувствуешь сам, а не как хотят взрослые.</li>
+    <li>Не спеши. Если нажал не туда, есть кнопка «Назад».</li>
+  </ul>
+  <button class="linkbtn" id="btn-cab" type="button">Кабинет родителя</button>
+  <details>
+    <summary>Для родителей: как это устроено</summary>
+    <p>Ребёнок называет школу и оценки, сам выбирает, куда хочет, и проходит тест интересов. Первая часть теста одинакова для всех, дальше вопросы подстраиваются под ответы: сравниваются только направления-лидеры и то, что ребёнок выбрал сам. Результат попадает в кабинет родителя: там видны все попытки по датам, расхождения между желанием, интересами и вашей целью, и что подтянуть до поступления.</p>
+    <p>В конце ребёнок нажимает «Отправить родителям», и вам приходит ссылка. Откройте её: результат сохранится в кабинете в вашем браузере. Сервер результаты не получает и не хранит.</p>
+    <p>Это опросник интересов, а не проверка способностей. Оценки записаны со слов ребёнка. Лучше, чтобы он проходил тест один, без подсказок.</p>
+  </details>
+</section>
+
+<section id="grades" class="stack" hidden>
+  <div class="qtop"><span>Анкета</span><span>Шаг 2 из 3</span></div>
+  <h2 class="stem">Какие у тебя обычно оценки?</h2>
+  <p class="small">Отвечай как есть. Это никто не проверяет.</p>
+  <div class="stack tight" id="g-rows"></div>
+  <div class="field"><span class="flabel">Какие предметы самые любимые? Можно выбрать до трёх</span><div class="chips" id="g-fav"></div></div>
+  <div class="field"><span class="flabel">А какие самые трудные? Тоже можно несколько</span><div class="chips" id="g-hard"></div></div>
+  <button class="go" id="btn-grades" type="button">Дальше</button>
+</section>
+
+<section id="wish" class="stack" hidden>
+  <div class="qtop"><span>Анкета</span><span>Шаг 3 из 3</span></div>
+  <h2 class="stem" id="w-stem">Куда ты сам хочешь пойти в 5 классе?</h2>
+  <p class="small">Выбери то, чего хочется тебе. Если не знаешь, так и ответь.</p>
+  <div class="opts" id="w-opts"></div>
+</section>
+
+<section id="quiz" class="stack" hidden>
+  <div class="qtop"><span id="q-part">Часть 1 из 3</span><span id="q-count">Вопрос 1</span></div>
+  <div class="bar" aria-hidden="true"><i id="q-fill"></i></div>
+  <h2 class="stem" id="q-stem">Хотел бы ты этим заняться?</h2>
+  <div class="qbody" id="q-body" aria-live="polite"></div>
+  <div class="opts" id="q-opts"></div>
+  <button class="back" id="q-back" type="button">← Назад</button>
+</section>
+
+<section id="result" class="stack res" hidden>
+  <h2>Готово! Вот что тебе сейчас интереснее всего</h2>
+  <div class="bars" id="r-bars"></div>
+  <div class="kid" id="r-kid"></div>
+  <div class="box" id="r-save">
+    <h3 id="r-save-h">Сохраняю результат…</h3>
+    <p id="r-save-p"></p>
+    <canvas class="qr" id="r-qr" width="264" height="264" hidden aria-label="QR-код со ссылкой на результат"></canvas>
+    <textarea id="r-code" readonly hidden aria-label="Код или ссылка на результат"></textarea>
+    <div class="acts">
+      <button class="go" id="btn-share" type="button" hidden>Отправить родителям</button>
+      <button class="btn2" id="btn-link" type="button" hidden>Скопировать ссылку</button>
+      <button class="btn2" id="btn-code" type="button" hidden>Скопировать код</button>
+      <button class="btn2" id="btn-again" type="button">Пройти ещё раз</button>
+    </div>
+    <p class="small" id="r-code-msg" hidden></p>
+  </div>
+</section>
+
+<section id="cab" class="stack" hidden>
+  <button class="back" id="cab-home" type="button">← К тесту</button>
+  <h2 class="stem">Кабинет родителя</h2>
+  <p class="small" id="cab-status">Открываю кабинет…</p>
+  <div id="cab-list" class="stack">
+    <div class="kids" id="cab-kids"></div>
+    <div class="sec">
+      <h3>Добавить результат вручную</h3>
+      <p class="small">Обычно достаточно открыть ссылку от ребёнка. Если она не открылась, вставьте сюда ссылку или код целиком.</p>
+      <textarea id="cab-code" aria-label="Ссылка или код результата" placeholder="https://kompas.kvestapp.ru/#r=KP2.…"></textarea>
+      <div class="acts"><button class="btn2" id="cab-add" type="button">Добавить</button></div>
+      <p class="small" id="cab-add-msg" hidden></p>
+    </div>
+  </div>
+  <div id="cab-child" class="stack" hidden></div>
+</section>
+</main>
+<p class="foot">Программы, вступительные испытания и сроки школы № 548 взяты с <a href="https://cou548.mskobr.ru/articles/4408" target="_blank" rel="noopener">официальной страницы корпуса «Зиларт»</a> (набор на 2027/28 учебный год), проверено 7 декабря 2026 года. Для других школ данные добавляются после проверки по официальному сайту.</p>
+<p class="foot">Это опросник интересов, а не диагностика способностей. Имена, оценки и результаты остаются в браузере и в ссылке, которую вы отправляете сами. Сайт считает только обезличенные события (сколько тестов начато и пройдено) и названия школ, которых ещё нет в списке.</p>
+<script src="qr.js"></script>
+<script src="data.js"></script>
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
