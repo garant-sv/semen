@@ -1,0 +1,10 @@
+{
+  "name": "kompas",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Компас пятиклассника: опросник интересов для детей и разбор для родителей",
+  "scripts": {
+    "test": "node --test tests/logic.test.cjs",
+    "single": "node tools/make-single.mjs"
+  }
+}
