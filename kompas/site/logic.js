@@ -83,9 +83,10 @@ function sanAttempt(o,id){
   Object.keys(SUBJ).forEach(function(k){var g=num(o.grades&&o.grades[k],0,5);a.grades[k]=g>=3?g:0});
   a.key='c'+hash(norm(a.name)+'|'+(a.schoolId||norm(a.city)+'|'+norm(a.school)));
   a.tr=tracksOf(a.pct);
+  a.week=sanWeek(o.week);
   return a;
 }
-function plainAttempt(a){return{v:2,slow:a.slow,pace:a.pace,facet:a.facet,why:a.why,lvl:a.lvl,focus:a.focus,name:a.name,city:a.city,school:a.school,schoolId:a.schoolId,grade:a.grade,date:a.date,grades:a.grades,fav:a.fav,hard:a.hard,wishTrack:a.wishTrack,wishProg:a.wishProg,pct:a.pct,ready:a.ready,total:a.total,bad:a.bad,via:a.via,key:a.key}}
+function plainAttempt(a){return{v:2,week:a.week,slow:a.slow,pace:a.pace,facet:a.facet,why:a.why,lvl:a.lvl,focus:a.focus,name:a.name,city:a.city,school:a.school,schoolId:a.schoolId,grade:a.grade,date:a.date,grades:a.grades,fav:a.fav,hard:a.hard,wishTrack:a.wishTrack,wishProg:a.wishProg,pct:a.pct,ready:a.ready,total:a.total,bad:a.bad,via:a.via,key:a.key}}
 /* Код результата. KP2 — компактный (помещается в ссылку и QR), KP1 — прежний формат, только чтение. */
 var G_KEYS=Object.keys(SUBJ);
 var S_ALL=G_KEYS.concat(Object.keys(SUBJ_MORE));
@@ -104,7 +105,8 @@ function encode(a){
     TKEYS.indexOf(a.wishTrack),a.wishProg,Math.round(a.total/1000),a.bad?1:0,
     KEYS.map(function(k){return a.focus.indexOf(k)>=0?1:0}).join(''),
     a.slow.map(function(p){return KEYS.indexOf(p[0])+''+KEYS.indexOf(p[1])}).join(''),
-    ['card','pair','ready'].map(function(k){return a.pace[k]==null?-1:a.pace[k]})];
+    ['card','pair','ready'].map(function(k){return a.pace[k]==null?-1:a.pace[k]}),
+    weekPack(a.week)];
   return'KP2.'+b64e(JSON.stringify(arr));
 }
 function decode(code){
@@ -129,10 +131,104 @@ function decode(code){
       /* поля 18–19 появились в 0.2.0: трудные выборы и темп по частям (десятые доли секунды) */
       x.slow=[];(String(o[18]==null?'':o[18]).match(/[0-5][0-5]/g)||[]).forEach(function(p){x.slow.push([KEYS[+p[0]],KEYS[+p[1]]])});
       x.pace={};if(Array.isArray(o[19]))['card','pair','ready'].forEach(function(k,i){if(typeof o[19][i]==='number'&&o[19][i]>=0)x.pace[k]=o[19][i]});
+      x.week=weekUnpack(o[20]);
       o=x;
     }
     var a=sanAttempt(o,'');if(a)a.via='code';return a;
   }catch(e){return null}
+}
+
+/* ---------- неделя проб ----------
+   После теста ребёнок получает 6 миссий на 7 дней: по две на двух лидеров и по одной на два «загадочных»
+   направления, которые тест лидерами не назвал. В день открывается одна миссия: так видно, вернётся ли
+   ребёнок сам, когда новизна пройдёт. На 7-й день короткая перепроверка: 6 выборов из двух.
+   Всё лежит в самой попытке (поле week) и едет в той же ссылке; на сервер ничего не уходит. */
+var RES_F=['d','ok','n','s','lk','xa','x','xn','sk','t'],RES_MAX=[60,20,20,7200,2,1,10,10,1,99];
+function dayOf(ms){var d=new Date(ms);return Math.round(new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime()/864e5)}
+function dayOff(A,ms){return dayOf(ms)-dayOf(A.date)}
+function weekPlan(A,rnd){
+  rnd=rnd||Math.random;
+  var order=KEYS.slice().sort(function(a,b){return A.pct[b]-A.pct[a]}),L=order.slice(0,2),rest=order.slice(2);
+  /* загадочные: сначала те, что в выборе из двух вообще не сравнивали */
+  var pool=rest.filter(function(k){return A.focus.length&&A.focus.indexOf(k)<0}),M=[];
+  function pick(list){list=list.filter(function(k){return M.indexOf(k)<0});if(list.length)M.push(list[Math.floor(rnd()*list.length)])}
+  pick(pool);pick(pool);while(M.length<2)pick(rest);
+  var a=function(k){return MIS_BY_SC[k][0].id},b=function(k){return MIS_BY_SC[k][1].id};
+  return{plan:[a(L[0]),a(L[1]),a(M[0]),b(L[0]),a(M[1]),b(L[1])],res:[null,null,null,null,null,null],re:null};
+}
+function weekScales(W){return[0,1,2,4].map(function(i){return MISSIONS[MIS_IDX[W.plan[i]]].sc})}
+function weekRole(i){return i===2||i===4?'M':'L'}
+/* Что сейчас доступно ребёнку. fast — без ожидания до завтра (для проверки взрослыми). */
+function weekNext(A,now,fast){
+  var W=A.week;if(!W)return null;
+  var today=dayOff(A,now),i=0;while(i<6&&W.res[i])i++;
+  var last=i>0?W.res[i-1].d:-1;
+  if(i<6)return{i:i,open:fast||i===0||last<today};
+  if(!W.re)return{i:6,open:fast||last<today};
+  return{i:7,open:false};
+}
+function sanRes(r){if(!r||typeof r!=='object')return null;var o={};RES_F.forEach(function(f,i){o[f]=num(r[f],f==='lk'?-1:0,RES_MAX[i])});return o}
+function sanWeek(w){
+  if(!w||typeof w!=='object'||!Array.isArray(w.plan)||w.plan.length!==6||!w.plan.every(function(id){return has(MIS_IDX,id)}))return null;
+  var W={plan:w.plan.slice(),res:[0,1,2,3,4,5].map(function(i){return sanRes(Array.isArray(w.res)?w.res[i]:null)}),re:null};
+  if(w.re&&typeof w.re==='object'){var sc=weekScales(W);W.re={w:{},fav:has(MIS_IDX,w.re.fav)?w.re.fav:'',d:num(w.re.d,0,60)};sc.forEach(function(k){W.re.w[k]=num(w.re.w&&w.re.w[k],0,3)})}
+  return W;
+}
+function weekPack(W){
+  if(!W)return 0;
+  return[W.plan.map(function(id){return MIS_IDX[id].toString(36)}).join(''),
+    W.res.map(function(r){return r?RES_F.map(function(f){return r[f]}):0}),
+    W.re?[weekScales(W).map(function(k){return W.re.w[k]}).join(''),W.re.fav?MIS_IDX[W.re.fav]:-1,W.re.d]:0];
+}
+function weekUnpack(p){
+  if(!Array.isArray(p)||typeof p[0]!=='string'||p[0].length!==6)return null;
+  var plan=p[0].split('').map(function(c){var m=MISSIONS[parseInt(c,36)];return m?m.id:''});
+  var w={plan:plan,res:(Array.isArray(p[1])?p[1]:[]).map(function(r){if(!Array.isArray(r))return null;var o={};RES_F.forEach(function(f,i){o[f]=r[i]});return o})};
+  if(Array.isArray(p[2])){var sc=sanWeek({plan:plan});if(sc){w.re={w:{},fav:typeof p[2][1]==='number'&&MISSIONS[p[2][1]]?MISSIONS[p[2][1]].id:'',d:p[2][2]};
+    weekScales(sc).forEach(function(k,i){w.re.w[k]=Number(String(p[2][0]).charAt(i))})}}
+  return w;
+}
+function weekProgress(a){var W=a&&a.week;if(!W)return 0;return 1+W.res.filter(Boolean).length+(W.re?1:0)}
+/* Отчёт родителю по каждому из четырёх направлений недели: интерес на словах × результат на деле. */
+function weekReport(A){
+  var W=A.week;if(!W)return null;
+  var sc=weekScales(W),out=sc.map(function(k,j){return{sc:k,role:j<2?'L':'M',items:[]}});
+  W.plan.forEach(function(id,i){var m=MISSIONS[MIS_IDX[id]];out[sc.indexOf(m.sc)].items.push({m:m,r:W.res[i]})});
+  out.forEach(function(o){
+    var done=o.items.filter(function(x){return x.r&&!x.r.sk}),skip=o.items.filter(function(x){return x.r&&x.r.sk}).length;
+    var ok=0,n=0,lk=0,lkn=0,xa=0;done.forEach(function(x){ok+=x.r.ok;n+=x.r.n;if(x.r.lk>=0){lk+=x.r.lk;lkn++}if(x.r.xa)xa++});
+    o.done=done.length;o.succ=n?ok/n:null;o.like=lkn?lk/lkn:null;o.xa=xa;
+    var name='«'+SC[o.sc].n+'»',M=o.role==='M';
+    if(!done.length){o.l=skip?'warn':'';o.t=skip?name+': миссию пропустил. Это тоже сигнал: возможно, не захотелось.':name+': миссии ещё впереди.';return}
+    var fond=o.like!=null&&o.like>=1.5||xa>0,good=o.succ!=null&&o.succ>=0.6;
+    var facts=' (задания: '+Math.round(100*o.succ)+'%'+(o.like!=null?', понравилось: '+['скучно','нормально','очень'][Math.round(o.like)]:'')+(xa?', сам попросил дополнительные задания':'')+').';
+    if(fond&&good){o.l='ok';o.t=M?name+': возможный скрытый интерес. Тест его не выделил, а на деле и понравилось, и получилось'+facts+' Стоит дать ещё пробу.':name+': интерес подтвердился делом'+facts}
+    else if(fond){o.l='warn';o.t=name+': нравится, но пока трудно'+facts+' Это не повод отказываться: нужны занятия, навык растёт вслед за интересом.'}
+    else if(good){o.l='warn';o.t=name+': получается, но не увлекло'+facts+' Не давите: попробуйте показать направление с другой стороны.'}
+    else{o.l=M?'':'bad';o.t=M?name+': на деле тоже не зацепило'+facts:name+': на деле интерес не подтвердился'+facts+' Посмотрите, что покажет полный повтор теста через месяц.'}
+  });
+  return out;
+}
+function weekRecheck(A){
+  var W=A.week;if(!W||!W.re)return'';
+  var sc=weekScales(W),best=sc.slice().sort(function(a,b){return W.re.w[b]-W.re.w[a]}),top=KEYS.slice().sort(function(a,b){return A.pct[b]-A.pct[a]})[0];
+  var t='Перепроверка на 7-й день, выборы из двух: '+best.map(function(k){return SC[k].n+' '+W.re.w[k]+' из 3'}).join(', ')+'.';
+  var tops=best.filter(function(k){return W.re.w[k]===W.re.w[best[0]]}),nm=function(k){return'«'+SC[k].n+'»'};
+  if(tops.length===1)t+=tops[0]===top?' Лидер теста подтвердился.':' Лидер сменился: в тесте впереди было «'+SC[top].n+'», после недели проб чаще выбиралось '+nm(tops[0])+'.';
+  else t+=' Впереди поровну '+tops.map(nm).join(', ')+(tops.indexOf(top)>=0?': лидер теста среди них.':', а лидера теста «'+SC[top].n+'» среди них нет.');
+  if(W.re.fav)t+=' Больше всего понравилась миссия «'+MISSIONS[MIS_IDX[W.re.fav]].title+'».';
+  return t;
+}
+/* Робот: выполнить программу rep раз. Возвращает путь, где остановился и дошёл ли до флажка. */
+function robotRun(L,prog){
+  var x=L.start[0],y=L.start[1],path=[[x,y]],D={U:[0,-1],D:[0,1],L:[-1,0],R:[1,0]},rep=L.rep||1,walls={};
+  L.walls.forEach(function(w){walls[w]=1});
+  for(var r=0;r<rep;r++)for(var i=0;i<prog.length;i++){
+    var nx=x+D[prog[i]][0],ny=y+D[prog[i]][1];
+    if(nx<0||ny<0||nx>=L.w||ny>=L.h||walls[nx+','+ny])return{path:path,crash:true,ok:false};
+    x=nx;y=ny;path.push([x,y]);
+  }
+  return{path:path,crash:false,ok:x===L.goal[0]&&y===L.goal[1]};
 }
 
 function progItem(p){return{name:p.title,how:'Вступительные: '+p.examsText+'.'+(p.from>5?' Набор с '+p.from+' класса.':'')}}
@@ -235,6 +331,7 @@ function summary(A,V,school,target){
   var P=target&&school?school.programs.filter(function(p){return p.id===target})[0]:null;
   L.push('Цель родителей: '+(P?P.title:'не выбрана'));
   L.push('Вывод теста: '+V.title+'. '+V.text);
+  var WR=weekReport(A);if(WR)L.push('Неделя проб: '+WR.map(function(o){return o.t}).join(' ')+(weekRecheck(A)?' '+weekRecheck(A):''));
   if(P)L.push('Разбор под цель: '+gaps(A,P).map(function(x){return x.t}).join(' '));
   return L.join('\n');
 }

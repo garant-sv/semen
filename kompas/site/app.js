@@ -14,7 +14,7 @@ function copyText(text,box,msg,okMsg){
 
 
 /* ---------- где запущена страница ---------- */
-var VER='0.2.0',SITE_URL='https://kompas.kvestapp.ru/';
+var VER='0.3.0',SITE_URL='https://kompas.kvestapp.ru/';
 /* claude — страница в Claude (своё хранилище и ИИ); site — сайт по https; file — открытый файл. */
 var MODE=(window.claude&&typeof window.claude.use==='function')?'claude':(location.protocol==='https:'?'site':'file');
 var SITE_BASE=MODE==='site'?location.origin+location.pathname:SITE_URL;
@@ -68,8 +68,11 @@ function lsLoad(){
 function lsWrite(L){try{localStorage.setItem(LS,JSON.stringify({attempts:L.attempts.slice(-200),goals:L.goals}));return true}catch(e){return false}}
 function storeAttempt(a){
   if(db)return withTimeout(db.collection('attempts').add(plainAttempt(a)),10000).then(function(ref){a._id=(ref&&ref.id)||'';return true});
+  /* та же попытка с новыми миссиями недели заменяет прежнюю копию */
+  sessionAttempts=sessionAttempts.filter(function(x){return!(sameAttempt(x,a)&&weekProgress(x)<weekProgress(a))});
   if(!sessionAttempts.some(function(x){return sameAttempt(x,a)}))sessionAttempts.push(a);
   var L=lsLoad();
+  L.attempts=L.attempts.filter(function(x){return!(sameAttempt(x,a)&&weekProgress(sanAttempt(x,''))<weekProgress(a))});
   if(!L.attempts.some(function(x){return sameAttempt(x,a)}))L.attempts.push(plainAttempt(a));
   return Promise.resolve(lsWrite(L));
 }
@@ -88,7 +91,7 @@ function saveGoal(key,target){
 /* ---------- анкета и тест ---------- */
 var me={name:'',city:'',school:'',schoolId:'',grade:4},grades={},fav=[],hard=[],wishTrack='',wishProg='';
 var steps=[],ans=[],times=[],idx=0,shownAt=0,lastRec=null;
-var VIEWS=['start','grades','wish','quiz','result','cab'];
+var VIEWS=['start','grades','wish','quiz','result','cab','week','mis'];
 function show(id){VIEWS.forEach(function(s){$(s).hidden=(s!==id)});window.scrollTo(0,0)}
 
 function startForm(){
@@ -214,6 +217,8 @@ function drawBars(box,A,prev){
 function finish(){
   var R=score(steps,ans,times);
   var A=sanAttempt({name:me.name,city:me.city,school:me.school,schoolId:me.schoolId,grade:me.grade,date:Math.floor(Date.now()/1000)*1000,grades:grades,fav:fav,hard:hard,wishTrack:wishTrack,wishProg:wishProg,pct:R.pct,lvl:R.lvl,ready:R.ready,facet:R.facet,why:R.why,focus:R.focus,slow:R.slow,pace:R.pace,total:R.total,bad:R.bad},'');
+  if(!A.bad){A.week=weekPlan(A);try{localStorage.setItem(WK,JSON.stringify(plainAttempt(A)))}catch(e){}track('week',{})}
+  $('r-week').hidden=!A.week;
   lastRec=A;
   drawBars($('r-bars'),A,null);
   var kid=$('r-kid');kid.textContent='';
@@ -256,6 +261,199 @@ function drawQr(cv,text){
     for(r=0;r<n;r++)for(k=0;k<n;k++)if(q.isDark(r,k))c.fillRect((k+4)*s,(r+4)*s,s,s);
     cv.hidden=false;
   }catch(e){cv.hidden=true}
+}
+
+/* ---------- неделя проб: экран ребёнка ----------
+   Текущая попытка с неделей лежит в localStorage этого устройства (kompas.week.v1) и копией в кабинете.
+   ?fast=1 в адресе снимает ожидание «до завтра»: для проверки взрослыми. */
+var WK='kompas.week.v1',FAST=/[?&]fast=1(&|$)/.test(location.search),wkA=null,M=null;
+function weekLoad(){try{var a=sanAttempt(JSON.parse(localStorage.getItem(WK)),'');return a&&a.week?a:null}catch(e){return null}}
+function lastLocalAttempt(){var L=lsLoad().attempts.map(function(o){return sanAttempt(o,'')}).filter(Boolean).sort(function(a,b){return b.date-a.date});return L[0]||null}
+function weekSave(A){
+  try{localStorage.setItem(WK,JSON.stringify(plainAttempt(A)))}catch(e){}
+  lastRec=A;
+  if(db&&A._id)db.doc('attempts/'+A._id).set(plainAttempt(A)).catch(function(){});
+  else storeAttempt(A).catch(function(){});
+}
+function weekBtn(){
+  var A=weekLoad(),b=$('btn-week');
+  if(A){b.textContent='Мои миссии';b.hidden=false;return}
+  var L=MODE!=='claude'?lastLocalAttempt():null;
+  b.hidden=!(L&&!L.bad);b.textContent='Начать неделю проб';
+}
+function startWeek(A){if(!A.week){A.week=weekPlan(A);track('week',{})}weekSave(A);return A}
+function openWeek(){
+  wkA=weekLoad();
+  if(!wkA){var L=lastLocalAttempt();if(!L)return;wkA=startWeek(L)}
+  var A=wkA,W=A.week,nx=weekNext(A,Date.now(),FAST),box=$('wk-list');box.textContent='';
+  $('wk-title').textContent='Неделя проб'+(A.name?', '+A.name:'');
+  W.plan.forEach(function(id,i){
+    var m=MISSIONS[MIS_IDX[id]],r=W.res[i],myst=weekRole(i)==='M',li=el('li',r&&!r.sk?'ok':nx.i===i&&nx.open?'on':null),t=el('span');
+    t.appendChild(el('b',null,'День '+(i+1)+' · '+(myst&&!r?'Загадочная миссия':m.title)));
+    t.appendChild(el('span',null,r?(r.sk?'Пропущена':'Готово'+(myst?', это была загадочная миссия':'')):nx.i===i?(nx.open?'Открыта, примерно 10 минут':'Откроется завтра'):'Откроется после предыдущей'));
+    li.appendChild(t);
+    if(!r&&nx.i===i&&nx.open)li.appendChild(btn('go','Начать',function(){startMission(i)}));
+    else li.appendChild(el('span',null,r?(r.sk?'⏭️':'✅'):'🔒'));
+    box.appendChild(li);
+  });
+  var li=el('li',W.re?'ok':nx.i===6&&nx.open?'on':null),t=el('span');
+  t.appendChild(el('b',null,'День 7 · Финал недели'));t.appendChild(el('span',null,W.re?'Готово. Через месяц пройди тест ещё раз и сравни.':nx.i===6?(nx.open?'Открыт: 6 быстрых вопросов':'Откроется завтра'):'Откроется после всех миссий'));
+  li.appendChild(t);
+  if(!W.re&&nx.i===6&&nx.open)li.appendChild(btn('go','Начать',function(){startRecheck()}));else li.appendChild(el('span',null,W.re?'✅':'🔒'));
+  box.appendChild(li);
+  $('wk-code').hidden=true;$('wk-msg').hidden=true;
+  $('wk-link').hidden=MODE!=='site';$('wk-share').textContent=MODE==='site'?'Отправить родителям':'Скопировать код для родителей';
+  show('week');
+}
+function wkShare(){
+  if(!wkA)return;lastRec=wkA;
+  if(MODE!=='site'){copyText(encode(wkA),$('wk-code'),$('wk-msg'),'Код скопирован. Отправь его родителям.');return}
+  var url=shareLink(wkA);
+  if(!navigator.share){copyText(url,$('wk-code'),$('wk-msg'),'Ссылка скопирована. Отправь её родителям.');return}
+  navigator.share({title:'Компас пятиклассника',text:wkA.name+': неделя проб. Откройте ссылку, чтобы увидеть, как прошли миссии.',url:url}).then(function(){track('share',{how:'week'})},function(){});
+}
+
+/* ---------- миссия ---------- */
+function mBody(){var b=$('m-body');b.textContent='';return b}
+function mNext(box,txt,fn){var a=el('div','acts');a.appendChild(btn('go',txt,fn));box.appendChild(a)}
+function startMission(i){
+  var A=wkA,m=MISSIONS[MIS_IDX[A.week.plan[i]]];
+  M={i:i,m:m,t0:Date.now(),ok:0,n:0,x:0,xn:0,xa:0,t:0,extra:false};
+  $('m-part').textContent='Миссия '+(i+1)+' из 6'+(weekRole(i)==='M'?' · загадочная':'');
+  $('m-title').textContent=m.title;show('mis');
+  var b=mBody();b.appendChild(el('p','big',m.intro));
+  mNext(b,'Поехали!',function(){M.t0=Date.now();runMain()});
+  b.appendChild(btn('linkbtn','Не хочу эту миссию, пропустить',function(){finishMission(true)}));
+}
+function runMain(){
+  var m=M.m;
+  if(m.kind==='robot')robot(m.levels,0,afterMain);
+  else if(m.kind==='quiz'){
+    var src=m.recall?MISSIONS[MIS_IDX[m.recall]]:null,srcDone=src&&wkA.week.plan.some(function(id,i){return id===m.recall&&wkA.week.res[i]&&!wkA.week.res[i].sk});
+    var list=src?src.tasks.concat(m.tasks):m.tasks,study=m.study||(src&&!srcDone?src.study:null);
+    var go=function(){quiz(list,0,afterMain)};
+    if(src&&srcDone){var b=mBody();b.appendChild(el('p','big','Помнишь иероглифы из прошлой миссии? Сейчас проверим, без подсказки.'));mNext(b,'Проверить',go)}
+    else if(study)studyCards(study,go);else go();
+  }
+  else if(m.kind==='order')order(m,afterMain);
+  else offline(m,afterMain);
+}
+function studyCards(list,done){
+  var b=mBody();b.appendChild(el('p',null,'Запоминай. Когда будешь готов, нажми «Я запомнил».'));
+  var g=el('div','hz');list.forEach(function(c){var s=el('span');s.appendChild(el('b',null,c[0]));s.appendChild(el('small',null,c[1]));g.appendChild(s)});
+  b.appendChild(g);mNext(b,'Я запомнил',done);
+}
+function quiz(list,k,done){
+  if(k>=list.length){done();return}
+  var T=list[k],b=mBody(),scored=T.a>=0;
+  b.appendChild(el('p','small','Задание '+(k+1)+' из '+list.length));b.appendChild(el('p','big',T.q));
+  var o=el('div','opts');b.appendChild(o);
+  T.opts.forEach(function(t,j){o.appendChild(btn('opt',t,function(){
+    Array.prototype.forEach.call(o.children,function(c){c.disabled=true});
+    if(scored){if(M.extra){M.xn++;if(j===T.a)M.x++}else{M.n++;if(j===T.a)M.ok++}}
+    b.appendChild(el('p','fb '+(!scored||j===T.a?'ok':'no'),!scored?'Интересный выбор!':j===T.a?'Верно!':'Правильный ответ: '+T.opts[T.a]+'.'));
+    mNext(b,'Дальше',function(){quiz(list,k+1,done)});
+  }))});
+}
+function order(m,done){
+  var b=mBody(),idx=shuffle(m.items.map(function(_,i){return i})),seq=[];
+  b.appendChild(el('p',null,'Нажимай на кадры по порядку: какой был первым, какой вторым и так далее.'));
+  var o=el('div','opts'),got=el('ol','plain');b.appendChild(o);b.appendChild(got);
+  idx.forEach(function(i){var x=btn('opt',m.items[i],function(){
+    x.disabled=true;x.classList.add('was');seq.push(i);got.appendChild(el('li',null,m.items[i]));
+    if(seq.length<m.items.length)return;
+    var right=seq.every(function(v,j){return v===j});M.n++;if(right)M.ok++;
+    b.appendChild(el('p','fb '+(right?'ok':'no'),right?'Верно, история собрана!':'Почти! Вот как было на самом деле: '+m.items.map(function(t,j){return(j+1)+'. '+t}).join(' ')));
+    mNext(b,'Дальше',function(){quiz(m.tasks||[],0,done)});
+  });o.appendChild(x)});
+}
+function offline(m,done){
+  var b=mBody(),steps=function(){
+    var c=mBody();var ol=el('ol','plain');m.steps.forEach(function(t){ol.appendChild(el('li',null,t))});c.appendChild(ol);
+    var tm=el('p','timer','0:00'),t0=Date.now(),h=setInterval(function(){if(!document.body.contains(tm)){clearInterval(h);return}var s=Math.floor((Date.now()-t0)/1000);tm.textContent=Math.floor(s/60)+':'+('0'+s%60).slice(-2)},1000);
+    c.appendChild(el('p','small','Примерно '+m.minutes+' минут. Не торопись.'));c.appendChild(tm);
+    mNext(c,'Готово',function(){clearInterval(h);var d=mBody();d.appendChild(el('p','big','Получилось?'));var o=el('div','opts');d.appendChild(o);
+      A_DONE.forEach(function(a){var x=btn('opt',null,function(){if(!a[2]){finishMission(true);return}M.n+=2;M.ok+=a[2];done()});x.appendChild(el('span','e',a[0]));x.appendChild(el('span',null,a[1]));o.appendChild(x)})});
+  };
+  /* предсказание учитывается отдельно (поля x/xn): успех офлайн-миссии — само дело */
+  if(m.guess){M.extra=true;quiz([m.guess],0,function(){M.extra=false;steps()})}else steps();
+}
+function robot(levels,k,done){
+  if(k>=levels.length){done();return}
+  var L=levels[k],b=mBody(),prog=[],fails=0;
+  b.appendChild(el('p','small','Уровень '+(k+1)+' из '+levels.length+'. Можно поставить до '+L.max+' команд'+(L.rep?'. Программа выполнится '+L.rep+' раза подряд':'')+'.'));
+  var g=el('div','rgrid');g.style.gridTemplateColumns='repeat('+L.w+',1fr)';g.style.maxWidth=Math.min(340,L.w*58)+'px';b.appendChild(g);
+  var cells=[];for(var y=0;y<L.h;y++)for(var x=0;x<L.w;x++){var c=el('div','cell'+(L.walls.indexOf(x+','+y)>=0?' wall':''));cells.push(c);g.appendChild(c)}
+  var at=function(p){return cells[p[1]*L.w+p[0]]};
+  var draw=function(pos,trail,bump){cells.forEach(function(c,i){c.classList.remove('trail','bump');if(!c.classList.contains('wall'))c.textContent=''});
+    (trail||[]).forEach(function(p){at(p).classList.add('trail')});at(L.goal).textContent='🏁';if(bump)bump.classList.add('bump');at(pos).textContent='🤖'};
+  draw(L.start);
+  var pr=el('div','prog');b.appendChild(pr);
+  var showProg=function(){pr.textContent='';if(!prog.length)pr.appendChild(el('span','small','Здесь появится программа'));prog.forEach(function(c){pr.appendChild(el('i',null,{U:'↑',D:'↓',L:'←',R:'→'}[c]))});
+    if(L.rep&&prog.length)pr.appendChild(el('span','small','× '+L.rep))};
+  showProg();
+  var fb=el('p','fb');b.appendChild(fb);
+  var pad=el('div','pad');b.appendChild(pad);
+  [['U','↑'],['D','↓'],['L','←'],['R','→']].forEach(function(c){pad.appendChild(btn(null,c[1],function(){if(prog.length<L.max){prog.push(c[0]);showProg();fb.textContent=''}}))});
+  pad.appendChild(btn(null,'⌫',function(){prog.pop();showProg()}));
+  var run=btn('run','Запустить',function(){
+    if(!prog.length)return;run.disabled=true;M.t++;
+    var R=robotRun(L,prog),j=0,h=setInterval(function(){
+      if(!document.body.contains(g)){clearInterval(h);return}
+      j++;if(j<R.path.length){draw(R.path[j],R.path.slice(0,j));return}
+      clearInterval(h);run.disabled=false;
+      if(R.ok){if(M.extra){M.xn++;M.x++}else{M.n++;M.ok++}fb.className='fb ok';fb.textContent='Флажок! Уровень пройден.';pad.textContent='';mNext(b,'Дальше',function(){robot(levels,k+1,done)});return}
+      fails++;var last=R.path[R.path.length-1];
+      if(R.crash){var D={U:[0,-1],D:[0,1],L:[-1,0],R:[1,0]},stepNo=(R.path.length-1)%prog.length,d=D[prog[stepNo]],nx=last[0]+d[0],ny=last[1]+d[1];
+        draw(last,R.path,nx>=0&&ny>=0&&nx<L.w&&ny<L.h?at([nx,ny]):null)}
+      fb.className='fb no';fb.textContent=R.crash?'Робот упёрся. Поправь программу и запусти ещё раз.':'Робот не доехал до флажка. Попробуй ещё раз.';
+      if(fails===3)b.appendChild(btn('linkbtn','Пропустить уровень',function(){if(M.extra)M.xn++;else M.n++;robot(levels,k+1,done)}));
+      setTimeout(function(){if(document.body.contains(g))draw(L.start)},1500);
+    },300);
+  });
+  pad.appendChild(run);
+}
+function afterMain(){
+  var m=M.m,ex=m.kind==='robot'?m.extra:m.kind==='quiz'?m.extra:null;
+  if(!ex||!ex.length){askLike();return}
+  var b=mBody();b.appendChild(el('p','big','Основное задание готово! Хочешь ещё пару заданий посложнее?'));
+  var a=el('div','acts');b.appendChild(a);
+  a.appendChild(btn('go','Да, давай!',function(){M.xa=1;M.extra=true;if(m.kind==='robot')robot(ex,0,askLike);else quiz(ex,0,askLike)}));
+  a.appendChild(btn('btn2','Нет, хватит',askLike));
+}
+function askLike(){
+  var b=mBody();b.appendChild(el('p','big','Как тебе эта миссия?'));var o=el('div','opts');b.appendChild(o);
+  A_LIKE.forEach(function(a){var x=btn('opt',null,function(){M.lk=a[2];finishMission(false)});x.appendChild(el('span','e',a[0]));x.appendChild(el('span',null,a[1]));o.appendChild(x)});
+}
+function finishMission(skip){
+  var A=wkA,now=Date.now();
+  A.week.res[M.i]=sanRes({d:dayOff(A,now),ok:skip?0:M.ok,n:skip?0:M.n,s:Math.round((now-M.t0)/1000),lk:skip?-1:M.lk,xa:M.xa,x:M.x,xn:M.xn,sk:skip?1:0,t:M.t});
+  weekSave(A);track('mission',{n:M.i+1,role:weekRole(M.i),sk:skip?1:0,xa:M.xa});
+  var b=mBody();
+  b.appendChild(el('p','big',skip?'Хорошо, эту миссию пропустим.':'Миссия выполнена! 🎉'));
+  b.appendChild(el('p',null,M.i<5?'Следующая миссия откроется завтра. Отправь родителям ссылку, пусть посмотрят, как прошло.':'Все миссии позади! Завтра откроется финал недели.'));
+  mNext(b,'К миссиям',openWeek);M=null;
+}
+
+/* ---------- финал недели: 6 выборов из двух между направлениями недели ---------- */
+function startRecheck(){
+  var A=wkA,sc=weekScales(A.week),pairs=[],used={},w={};sc.forEach(function(k){used[k]=3;w[k]=0});
+  for(var i=0;i<4;i++)for(var j=i+1;j<4;j++){var o=[sc[i],sc[j]].map(function(k){return{scale:k,text:PAIR[k][(used[k]++)%5]}});if(Math.random()<.5)o.reverse();pairs.push(o)}
+  shuffle(pairs);$('m-part').textContent='Финал недели';$('m-title').textContent='Свободная суббота';show('mis');
+  var k=0,next=function(){
+    if(k>=pairs.length){favQ();return}
+    var b=mBody(),o=el('div','opts pair');b.appendChild(el('p','small','Выбор '+(k+1)+' из 6. Нравится и то, и другое? Выбери то, чего хочется больше.'));b.appendChild(o);
+    var P=pairs[k];o.appendChild(btn('opt',P[0].text,function(){w[P[0].scale]++;k++;next()}));o.appendChild(el('span','or','или'));o.appendChild(btn('opt',P[1].text,function(){w[P[1].scale]++;k++;next()}));
+  };
+  var favQ=function(){
+    var done=A.week.plan.filter(function(id,i){return A.week.res[i]&&!A.week.res[i].sk});
+    var save=function(fav){A.week.re={w:w,fav:fav,d:dayOff(A,Date.now())};A.week=sanWeek(A.week);weekSave(A);track('recheck',{});
+      var b=mBody();b.appendChild(el('p','big','Неделя проб закончена! 🎉'));b.appendChild(el('p',null,'Отправь родителям ссылку: они увидят, что получилось и что понравилось. А через месяц пройди тест ещё раз и посмотри, что изменилось.'));mNext(b,'К миссиям',openWeek)};
+    if(!done.length){save('');return}
+    var b=mBody();b.appendChild(el('p','big','Какая миссия понравилась больше всего?'));var o=el('div','opts');b.appendChild(o);
+    done.forEach(function(id){o.appendChild(btn('opt',MISSIONS[MIS_IDX[id]].title,function(){save(id)}))});
+  };
+  next();
 }
 
 /* ---------- кабинет родителя ---------- */
@@ -348,6 +546,27 @@ function openChild(key,id){
   if(V.tries.length){s1.appendChild(el('h3',null,'Что попробовать за 4–6 недель'));var tu=el('ul','plain');V.tries.forEach(function(k){TRY[k].slice(0,V.tries.length>2?1:2).forEach(function(t){tu.appendChild(el('li',null,t))})});s1.appendChild(tu)}
   box.appendChild(s1);
 
+  /* неделя проб */
+  var sw=el('div','sec');sw.appendChild(el('span','tag','Неделя проб'));
+  if(!A.week)sw.appendChild(el('p','small',A.bad?'Попытка ненадёжная, поэтому неделя проб для неё не начиналась.':'После теста ребёнку открывается неделя проб: шесть миссий по одной в день на его устройстве. Когда он пришлёт новую ссылку, здесь появятся результаты.'));
+  else{
+    var W=A.week,wt=el('table'),wh=el('tr');['День','Миссия','','Результат','Понравилось'].forEach(function(h){wh.appendChild(el('th',null,h))});wt.appendChild(wh);
+    W.plan.forEach(function(id,i){var m=MISSIONS[MIS_IDX[id]],r=W.res[i],tr=el('tr');
+      tr.appendChild(el('td',null,String(i+1)));tr.appendChild(el('td',null,m.title+' ('+SC[m.sc].n.toLowerCase()+')'));
+      tr.appendChild(el('td',null,weekRole(i)==='M'?'загадочная':'лидер'));
+      tr.appendChild(el('td',null,!r?'ещё не делал':r.sk?'пропустил':(m.kind==='offline'?(r.ok>=2?'сделал':'сделал частично')+(r.xn?', предсказание '+(r.x?'верное':'неверное'):''):r.ok+' из '+r.n)+', '+Math.max(1,Math.round(r.s/60))+' мин'+(r.xa?'; взял доп. задания: '+r.x+' из '+r.xn:'')+(r.t?'; запусков робота: '+r.t:'')+(r.d>i?'; на '+(r.d+1)+'-й день':'')));
+      tr.appendChild(el('td',null,!r||r.sk||r.lk<0?'':['скучно','нормально','очень'][r.lk]));wt.appendChild(tr)});
+    var ww=el('div','tw');ww.appendChild(wt);sw.appendChild(ww);
+    var wl=el('ul','gaps');weekReport(A).forEach(function(o){wl.appendChild(el('li',o.l,o.t))});sw.appendChild(wl);
+    var rc=weekRecheck(A);if(rc)sw.appendChild(el('p',null,rc));
+    sw.appendChild(el('p','small','Одна-две миссии на направление — это проба, а не диагноз. Главное здесь: возвращался ли ребёнок сам, брал ли дополнительные задания и что ему понравилось.'));
+    if(MODE!=='claude'&&weekNext(A,Date.now(),true).i<7){var cm2=el('p','small');cm2.hidden=true;
+      var ca2=el('div','acts');ca2.appendChild(btn('btn2','Ребёнок продолжит миссии на этом устройстве',function(){
+        try{localStorage.setItem(WK,JSON.stringify(plainAttempt(A)));cm2.textContent='Готово. Пусть ребёнок откроет на этом устройстве '+SITE_BASE.replace(/^https:\/\//,'')+' и нажмёт «Мои миссии».'}catch(e){cm2.textContent='Не получилось сохранить в этом браузере.'}
+        cm2.hidden=false;weekBtn()}));sw.appendChild(ca2);sw.appendChild(cm2)}
+  }
+  box.appendChild(sw);
+
   /* цель родителей */
   var s2=el('div','sec');s2.appendChild(el('span','tag','Ваша цель'));box.appendChild(s2);
   var cur=curProgs(school,A.grade);
@@ -417,7 +636,9 @@ function openChild(key,id){
 function addByCode(){
   var msg=$('cab-add-msg'),a=decode($('cab-code').value);msg.hidden=false;
   if(!a){msg.textContent='Не получилось прочитать ссылку или код. Скопируйте их целиком.';return}
-  if(attempts.some(function(x){return sameAttempt(x,a)})){msg.textContent='Этот результат уже добавлен.';openChild(a.key,aid(a));return}
+  var old=attempts.filter(function(x){return sameAttempt(x,a)})[0];
+  if(old&&weekProgress(old)>=weekProgress(a)){msg.textContent='Этот результат уже добавлен.';openChild(a.key,aid(a));return}
+  if(old){attempts=attempts.filter(function(x){return x!==old});if(db&&old._id){a._id=old._id;db.doc('attempts/'+old._id).set(plainAttempt(a)).catch(function(){});attempts.push(a);msg.hidden=false;msg.textContent='Обновлено: добавились миссии недели проб.';openChild(a.key,aid(a));return}}
   $('cab-add').disabled=true;
   storeAttempt(a).then(null,function(){return false}).then(function(ok){
     $('cab-add').disabled=false;attempts.push(a);$('cab-code').value='';
@@ -442,8 +663,14 @@ function importFromHash(){
 $('f-school').addEventListener('change',function(){$('f-other-wrap').hidden=$('f-school').value!==''});
 $('btn-start').addEventListener('click',startForm);
 $('btn-grades').addEventListener('click',renderWish);
-$('btn-again').addEventListener('click',function(){show('start')});
+$('btn-again').addEventListener('click',function(){weekBtn();show('start')});
 $('btn-cab').addEventListener('click',openCab);
+$('btn-week').addEventListener('click',openWeek);
+$('btn-mis1').addEventListener('click',function(){openWeek()});
+$('wk-home').addEventListener('click',function(){weekBtn();show('start')});
+$('m-exit').addEventListener('click',function(){M=null;openWeek()});
+$('wk-share').addEventListener('click',wkShare);
+$('wk-link').addEventListener('click',function(){if(wkA){lastRec=wkA;copyText(shareLink(wkA),$('wk-code'),$('wk-msg'),'Ссылка скопирована. Отправь её родителям.')}});
 $('cab-home').addEventListener('click',function(){if(planCtl){planCtl.abort();planCtl=null}show('start')});
 $('cab-add').addEventListener('click',addByCode);
 $('q-back').addEventListener('click',function(){if(idx>0){idx--;render()}});
@@ -458,6 +685,7 @@ $('btn-share').addEventListener('click',function(){
 });
 try{var m=JSON.parse(localStorage.getItem('kompas5.me'));if(m&&typeof m==='object'){$('f-name').value=str(m.name,40);if(m.schoolId&&SCHOOLS[m.schoolId])$('f-school').value=m.schoolId;else if(m.school){$('f-school').value='';$('f-city').value=str(m.city,60);$('f-other').value=str(m.school,80);$('f-other-wrap').hidden=false}if(m.grade)$('f-grade').value=String(num(m.grade,3,6))}}catch(e){}
 fillSchools();
+weekBtn();
 initCaps();
 track('start');
 importFromHash();

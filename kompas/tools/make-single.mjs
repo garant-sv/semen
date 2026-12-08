@@ -22,8 +22,8 @@ swap('<link rel="icon" href="favicon.svg" type="image/svg+xml">\n', '');
 swap('<link rel="stylesheet" href="styles.css">', '<style>\n' + read('styles.css') + '</style>');
 // QR-код нужен только на сайте, поэтому qr.js сюда не входит. Остальное — в одной области видимости.
 swap('<script src="qr.js"></script>\n', '');
-swap('<script src="data.js"></script>\n<script src="logic.js"></script>\n<script src="app.js"></script>',
-  '<script>\n(function(){\n' + ['data.js', 'logic.js', 'app.js'].map(read).join('\n').replace(/<\/script/gi, '<\\/script') + '\n})();\n</script>');
+swap('<script src="data.js"></script>\n<script src="missions.js"></script>\n<script src="logic.js"></script>\n<script src="app.js"></script>',
+  '<script>\n(function(){\n' + ['data.js', 'missions.js', 'logic.js', 'app.js'].map(read).join('\n').replace(/<\/script/gi, '<\\/script') + '\n})();\n</script>');
 
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, html);
