@@ -14,7 +14,7 @@ function copyText(text,box,msg,okMsg){
 
 
 /* ---------- где запущена страница ---------- */
-var VER='0.1.0',SITE_URL='https://kompas.kvestapp.ru/';
+var VER='0.2.0',SITE_URL='https://kompas.kvestapp.ru/';
 /* claude — страница в Claude (своё хранилище и ИИ); site — сайт по https; file — открытый файл. */
 var MODE=(window.claude&&typeof window.claude.use==='function')?'claude':(location.protocol==='https:'?'site':'file');
 var SITE_BASE=MODE==='site'?location.origin+location.pathname:SITE_URL;
@@ -138,9 +138,9 @@ function buildStage(n){
   var R=score(steps,ans,times),out=[];
   if(n===0)out=shuffle(CARDS.map(function(c){return{type:'card',scale:c[0],icon:c[1],text:c[2]}}));
   else if(n===1){
-    /* ветка: сравниваем только лидеров первой части и то, что ребёнок выбрал сам */
-    var F=topScales(R.lvl,3,wishScale()),used={},rounds=F.length===3?2:1;F.forEach(function(k){used[k]=0});
-    for(var r=0;r<rounds;r++)for(var i=0;i<F.length;i++)for(var j=i+1;j<F.length;j++){
+    /* ветка: сравниваем четыре лидера первой части (или три и то, что ребёнок выбрал сам), каждый с каждым */
+    var w=wishScale(),F=topScales(R.lvl,4),used={};if(w&&F.indexOf(w)<0)F=F.slice(0,3).concat(w);F.forEach(function(k){used[k]=0});
+    for(var i=0;i<F.length;i++)for(var j=i+1;j<F.length;j++){
       var o=[{scale:F[i],text:PAIR[F[i]][used[F[i]]++]},{scale:F[j],text:PAIR[F[j]][used[F[j]]++]}];
       if(Math.random()<.5)o.reverse();out.push({type:'pair',opts:o})}
     shuffle(out);
@@ -167,6 +167,7 @@ function render(){
   var s=steps[idx];shownAt=Date.now();
   $('q-part').textContent=PARTS[s.type].part;
   $('q-stem').textContent=PARTS[s.type].stem;$('q-stem').hidden=!PARTS[s.type].stem;
+  $('q-hint').hidden=s.type!=='pair';
   $('q-count').textContent='Вопрос '+(idx+1);
   var est=Math.max(steps.length,24+6+2+4+Math.min(hard.length,2));
   $('q-fill').style.width=Math.min(97,idx/est*100)+'%';
@@ -212,7 +213,7 @@ function drawBars(box,A,prev){
 }
 function finish(){
   var R=score(steps,ans,times);
-  var A=sanAttempt({name:me.name,city:me.city,school:me.school,schoolId:me.schoolId,grade:me.grade,date:Math.floor(Date.now()/1000)*1000,grades:grades,fav:fav,hard:hard,wishTrack:wishTrack,wishProg:wishProg,pct:R.pct,lvl:R.lvl,ready:R.ready,facet:R.facet,why:R.why,focus:R.focus,total:R.total,bad:R.bad},'');
+  var A=sanAttempt({name:me.name,city:me.city,school:me.school,schoolId:me.schoolId,grade:me.grade,date:Math.floor(Date.now()/1000)*1000,grades:grades,fav:fav,hard:hard,wishTrack:wishTrack,wishProg:wishProg,pct:R.pct,lvl:R.lvl,ready:R.ready,facet:R.facet,why:R.why,focus:R.focus,slow:R.slow,pace:R.pace,total:R.total,bad:R.bad},'');
   lastRec=A;
   drawBars($('r-bars'),A,null);
   var kid=$('r-kid');kid.textContent='';
@@ -228,7 +229,7 @@ function finish(){
   ['r-code','btn-code','btn-share','btn-link','r-qr','r-code-msg'].forEach(function(id){$(id).hidden=true});
   show('result');
   var top1=ranked(A.tr)[0].k;
-  track('finish',{n:steps.length,sec:Math.round(A.total/1000),bad:A.bad?1:0,top:top1,wish:A.wishTrack||'none',match:A.wishTrack===top1?1:0});
+  track('finish',{n:steps.length,sec:Math.round(A.total/1000),pc:A.pace.card,pp:A.pace.pair,pr:A.pace.ready,slow:A.slow.length,bad:A.bad?1:0,top:top1,wish:A.wishTrack||'none',match:A.wishTrack===top1?1:0});
   if(!A.schoolId)track('school',{city:A.city,school:A.school});
   initCaps().then(function(){return storeAttempt(A)}).then(function(ok){showSaved(A,ok)},function(){showSaved(A,false)});
 }
@@ -328,6 +329,9 @@ function openChild(key,id){
   /* профиль */
   var bars=el('div','bars');drawBars(bars,A,prev);box.appendChild(bars);
   if(prev)box.appendChild(el('p','small','Цифры рядом с процентами показывают изменение с попытки '+fmtDate(prev.date)+'.'));
+  var nc=A.focus.length?KEYS.filter(function(k){return A.focus.indexOf(k)<0}):[];
+  if(nc.length)box.appendChild(el('p','small',nc.map(function(k){return'«'+SC[k].n+'»'}).join(', ')+': в выборе из двух не сравнивались, потому что в первой части уступили лидерам. Их процент оценён по первой части и не выше самого слабого из сравненных.'));
+  var pt=paceText(A);if(pt)box.appendChild(el('p','small',pt));
   var gr=Object.keys(SUBJ).map(function(k){return SUBJ[k]+': '+(A.grades[k]||'не знает')}).join(', ');
   var favT=A.fav.map(subjName).join(', ')||'не назвал';
   var hardT=A.hard.map(function(k){return subjName(k)+(A.why[k]!=null?' ('+whyOpts(k)[A.why[k]].toLowerCase()+')':'')}).join(', ')||'не назвал';
