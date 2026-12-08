@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const site = path.join(__dirname, '..', 'site');
 const ctx = vm.createContext({ btoa, atob, escape, unescape, encodeURIComponent, decodeURIComponent, Date, Math, JSON, console });
-for (const f of ['data.js', 'logic.js']) vm.runInContext(fs.readFileSync(path.join(site, f), 'utf8'), ctx, { filename: f });
+for (const f of ['data.js', 'missions.js', 'logic.js']) vm.runInContext(fs.readFileSync(path.join(site, f), 'utf8'), ctx, { filename: f });
 const K = new Proxy({}, { get: (_, name) => vm.runInContext(String(name), ctx) });
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
@@ -176,4 +176,78 @@ test('трудные выборы и темп: записываются, пер�
   assert.deepEqual(plain(b.pace), plain(a.pace));
   assert.deepEqual(plain(b.pct), plain(a.pct));
   assert.match(K.paceText(b), /«Техника и программы» или «Видео, сцена, истории»/);
+});
+
+// ---------- неделя проб ----------
+function solvable(L) {
+  // перебор всех программ длиной до L.max (для уровней с повтором) или поиск пути (без повтора)
+  const C = ['U', 'D', 'L', 'R'];
+  if (!L.rep) {
+    const seen = new Set([L.start.join()]), q = [[L.start, 0]];
+    while (q.length) {
+      const [[x, y], d] = q.shift();
+      if (x === L.goal[0] && y === L.goal[1]) return d <= L.max;
+      for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+        const nx = x + dx, ny = y + dy, k = nx + ',' + ny;
+        if (nx < 0 || ny < 0 || nx >= L.w || ny >= L.h || L.walls.includes(k) || seen.has(k)) continue;
+        seen.add(k); q.push([[nx, ny], d + 1]);
+      }
+    }
+    return false;
+  }
+  const go = (p) => { if (p.length && K.robotRun(L, p).ok) return true; if (p.length >= L.max) return false; return C.some((c) => go(p.concat(c))); };
+  return go([]);
+}
+
+test('миссии: у каждого направления по две, ответы в пределах вариантов, все уровни робота проходимы', () => {
+  for (const k of K.KEYS) assert.equal(K.MIS_BY_SC[k].length, 2, k);
+  for (const m of K.MISSIONS) {
+    for (const t of [...(m.tasks || []), ...(m.extra || []).filter((x) => x.q), ...(m.guess ? [m.guess] : [])])
+      assert.ok(t.a === -1 || (t.a >= 0 && t.a < t.opts.length), m.id + ': ' + t.q);
+    if (m.kind === 'robot') for (const L of [...m.levels, ...m.extra]) {
+      assert.ok(!L.walls.includes(L.start.join()) && !L.walls.includes(L.goal.join()), m.id);
+      assert.ok(solvable(L), m.id + ': уровень ' + JSON.stringify(L.start) + '→' + JSON.stringify(L.goal));
+    }
+  }
+  // уровень с повтором нельзя пройти «в лоб»: без повтора путь длиннее, чем разрешено команд
+  const L = K.MISSIONS.find((m) => m.id === 'it2').levels[2];
+  assert.ok(!solvable({ ...L, rep: 0 }));
+  assert.equal(K.robotRun(L, ['D', 'R']).ok, true);
+  assert.equal(K.robotRun(L, ['R', 'D']).crash, true);
+});
+
+test('неделя проб: две миссии лидерам, две загадочные из несравненных, одна миссия в день', () => {
+  const a = K.decode(SEMYON);
+  a.week = K.weekPlan(a, () => 0);
+  assert.deepEqual(plain(a.week.plan.map((id) => K.MISSIONS[K.MIS_IDX[id]].sc)), ['tech', 'media', 'math', 'tech', 'nat', 'media']);
+  assert.deepEqual(plain(a.week.plan), ['it1', 'media1', 'math1', 'it2', 'nat1', 'media2']);
+  const day = 864e5;
+  assert.deepEqual(plain(K.weekNext(a, a.date + 60000)), { i: 0, open: true });
+  a.week.res[0] = K.sanRes({ d: 0, ok: 4, n: 4, s: 300, lk: 2, xa: 1, x: 2, xn: 2, t: 6 });
+  assert.deepEqual(plain(K.weekNext(a, a.date + 60000)), { i: 1, open: false }, 'вторая миссия в тот же день закрыта');
+  assert.deepEqual(plain(K.weekNext(a, a.date + 60000, true)), { i: 1, open: true }, '?fast=1');
+  assert.deepEqual(plain(K.weekNext(a, a.date + day)), { i: 1, open: true });
+});
+
+test('неделя проб: результаты едут в ссылке, отчёт различает «нравится, но трудно» и скрытый интерес', () => {
+  const a = K.decode(SEMYON);
+  a.week = K.weekPlan(a, () => 0);
+  const R = (o) => K.sanRes({ s: 400, xa: 0, x: 0, xn: 0, t: 0, sk: 0, ...o });
+  a.week.res = [R({ d: 0, ok: 4, n: 4, lk: 2, xa: 1, x: 1, xn: 2 }), R({ d: 1, ok: 1, n: 2, lk: 2 }), R({ d: 2, ok: 4, n: 4, lk: 2 }),
+    R({ d: 3, ok: 4, n: 4, lk: 1 }), R({ d: 5, ok: 0, n: 0, lk: -1, sk: 1 }), R({ d: 6, ok: 1, n: 2, lk: 2 })];
+  a.week.re = { w: { tech: 3, media: 1, math: 2, nat: 0 }, fav: 'it1', d: 7 };
+  a.week = K.sanWeek(a.week);
+  const code = K.encode(a);
+  assert.ok(code.length < 700, 'код длиной ' + code.length);
+  const b = K.decode(code);
+  assert.deepEqual(plain(b.week), plain(a.week));
+  assert.ok(K.weekProgress(b) === 8);
+  const rep = plain(K.weekReport(b));
+  assert.match(rep.find((o) => o.sc === 'tech').t, /подтвердился делом/);
+  assert.match(rep.find((o) => o.sc === 'math').t, /скрытый интерес/);
+  assert.match(rep.find((o) => o.sc === 'nat').t, /пропустил/);
+  assert.match(rep.find((o) => o.sc === 'media').t, /нравится, но пока трудно/);
+  assert.match(K.weekRecheck(b), /Лидер теста подтвердился.*«Робот-курьер»/);
+  // попытка без недели: старые ссылки читаются как раньше
+  assert.equal(K.decode(SEMYON).week, null);
 });
