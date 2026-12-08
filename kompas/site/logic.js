@@ -33,11 +33,22 @@ function laterProgs(school,grade){return school?school.programs.filter(function(
 /* ---------- расчёт ---------- */
 function tracksOf(pct){return{art:pct.art,lang:pct.lang,math:pct.math,it:Math.round(pct.tech*.7+pct.math*.3),nat:pct.nat,media:pct.media}}
 function ranked(tr){return TKEYS.map(function(k){return{k:k,v:tr[k]}}).sort(function(a,b){return b.v-a.v})}
+/* Направления, которые не попали в выбор из двух, оцениваются по первой части, но не выше самого слабого
+   из сравненных: их не сравнивали, потому что в карточках они уступили лидерам. Раньше их процент просто
+   делился пополам, и интерес 83% по карточкам превращался в «низкий» 42%. */
+function fillUncompared(pct,lvl,focus){
+  if(!lvl||!focus.length)return pct;
+  var minP=101,minL=101;focus.forEach(function(k){if(pct[k]<minP)minP=pct[k];if(lvl[k]<minL)minL=lvl[k]});
+  KEYS.forEach(function(k){if(focus.indexOf(k)<0)pct[k]=minL>0?Math.min(minP,Math.round(lvl[k]*minP/minL)):0});
+  return pct;
+}
+function median(a){a=a.filter(function(t){return t!=null}).sort(function(x,y){return x-y});return a.length?a[Math.floor(a.length/2)]:0}
 function score(steps,ans,times){
-  var cards={},win={},app={},ready={},cnt=[0,0,0,0],facet={},why={},focus=[];
+  var cards={},win={},app={},ready={},cnt=[0,0,0,0],facet={},why={},focus=[],tp={card:[],pair:[],ready:[]};
   KEYS.forEach(function(k){cards[k]=0;win[k]=0;app[k]=0});
   steps.forEach(function(s,i){
     var a=ans[i];if(a==null)return;
+    if(tp[s.type])tp[s.type].push(times[i]);
     if(s.type==='card'){cards[s.scale]+=a;cnt[a]++}
     else if(s.type==='pair'){s.opts.forEach(function(o,j){app[o.scale]++;if(j===a)win[o.scale]++})}
     else if(s.type==='facet')facet[s.scale]=a;
@@ -46,27 +57,35 @@ function score(steps,ans,times){
   });
   var pct={},lvl={};
   KEYS.forEach(function(k){lvl[k]=Math.round(cards[k]/12*100);if(app[k])focus.push(k);pct[k]=Math.round(100*(cards[k]/12*.5+(app[k]?win[k]/app[k]:0)*.5))});
-  var ts=times.filter(function(t){return t!=null}).sort(function(a,b){return a-b});
-  var med=ts.length?ts[Math.floor(ts.length/2)]:0;
-  return{pct:pct,lvl:lvl,ready:ready,facet:facet,why:why,focus:focus,total:ts.reduce(function(a,b){return a+b},0),bad:med<1100||Math.max.apply(null,cnt)>=21};
+  fillUncompared(pct,lvl,focus);
+  var med=median(times);
+  /* Трудные выборы: ребёнок думал вдвое дольше своего обычного темпа и не меньше 5 секунд. */
+  var slow=[];steps.forEach(function(s,i){
+    if(s.type==='pair'&&ans[i]!=null&&times[i]>=Math.max(5000,2*med)&&slow.length<3)slow.push([s.opts[ans[i]].scale,s.opts[1-ans[i]].scale])});
+  var pace={};Object.keys(tp).forEach(function(k){pace[k]=Math.round(median(tp[k])/100)});
+  return{pct:pct,lvl:lvl,ready:ready,facet:facet,why:why,focus:focus,slow:slow,pace:pace,total:times.filter(function(t){return t!=null}).reduce(function(a,b){return a+b},0),bad:med<1100||Math.max.apply(null,cnt)>=21};
 }
 function list(v,ok){var r=[];(Array.isArray(v)?v:(typeof v==='string'&&v?[v]:[])).forEach(function(x){if(typeof x==='string'&&ok(x)&&r.indexOf(x)<0&&r.length<3)r.push(x)});return r}
 function subjName(k){return has(SUBJ,k)?SUBJ[k]:has(SUBJ_MORE,k)?SUBJ_MORE[k]:''}
 function sanAttempt(o,id){
   if(!o||typeof o!=='object'||!o.pct||typeof o.pct!=='object')return null;
   var a={_id:id||'',name:str(o.name,40)||'Без имени',city:str(o.city,60),school:str(o.school,80),schoolId:str(o.schoolId,60),grade:num(o.grade,1,11),date:num(o.date,0,4e12),
-    grades:{},fav:list(o.fav,subjName),hard:list(o.hard,subjName),facet:{},why:{},lvl:null,focus:(Array.isArray(o.focus)?o.focus:[]).filter(function(x){return has(SC,x)}).slice(0,6),wishTrack:has(TR,o.wishTrack)?o.wishTrack:'',wishProg:str(o.wishProg,40),pct:{},ready:{},total:num(o.total,0,36e5),bad:!!o.bad,via:o.via==='code'?'code':'device'};
+    grades:{},fav:list(o.fav,subjName),hard:list(o.hard,subjName),facet:{},why:{},lvl:null,focus:(Array.isArray(o.focus)?o.focus:[]).filter(function(x){return has(SC,x)}).slice(0,6),wishTrack:has(TR,o.wishTrack)?o.wishTrack:'',wishProg:str(o.wishProg,40),pct:{},ready:{},total:num(o.total,0,36e5),bad:!!o.bad,via:o.via==='code'?'code':'device',slow:[],pace:{}};
   KEYS.forEach(function(k){a.pct[k]=num(o.pct[k],0,100)});
   TKEYS.forEach(function(k){var r=o.ready&&o.ready[k];a.ready[k]=r==null?null:num(r,0,6)});
   KEYS.forEach(function(k){var f=o.facet&&o.facet[k];if(f!=null)a.facet[k]=num(f,0,2)});
   a.hard.forEach(function(k){var w=o.why&&o.why[k];if(w!=null)a.why[k]=num(w,0,3)});
   if(o.lvl&&typeof o.lvl==='object'){a.lvl={};KEYS.forEach(function(k){a.lvl[k]=num(o.lvl[k],0,100)})}
+  /* старые попытки (до 0.2.0) пересчитываются по тому же правилу, что и новые */
+  fillUncompared(a.pct,a.lvl,a.focus);
+  (Array.isArray(o.slow)?o.slow:[]).slice(0,3).forEach(function(p){if(Array.isArray(p)&&has(SC,p[0])&&has(SC,p[1])&&p[0]!==p[1])a.slow.push([p[0],p[1]])});
+  ['card','pair','ready'].forEach(function(k){var v=o.pace&&o.pace[k];if(v!=null)a.pace[k]=num(v,0,600)});
   Object.keys(SUBJ).forEach(function(k){var g=num(o.grades&&o.grades[k],0,5);a.grades[k]=g>=3?g:0});
   a.key='c'+hash(norm(a.name)+'|'+(a.schoolId||norm(a.city)+'|'+norm(a.school)));
   a.tr=tracksOf(a.pct);
   return a;
 }
-function plainAttempt(a){return{v:2,facet:a.facet,why:a.why,lvl:a.lvl,focus:a.focus,name:a.name,city:a.city,school:a.school,schoolId:a.schoolId,grade:a.grade,date:a.date,grades:a.grades,fav:a.fav,hard:a.hard,wishTrack:a.wishTrack,wishProg:a.wishProg,pct:a.pct,ready:a.ready,total:a.total,bad:a.bad,via:a.via,key:a.key}}
+function plainAttempt(a){return{v:2,slow:a.slow,pace:a.pace,facet:a.facet,why:a.why,lvl:a.lvl,focus:a.focus,name:a.name,city:a.city,school:a.school,schoolId:a.schoolId,grade:a.grade,date:a.date,grades:a.grades,fav:a.fav,hard:a.hard,wishTrack:a.wishTrack,wishProg:a.wishProg,pct:a.pct,ready:a.ready,total:a.total,bad:a.bad,via:a.via,key:a.key}}
 /* Код результата. KP2 — компактный (помещается в ссылку и QR), KP1 — прежний формат, только чтение. */
 var G_KEYS=Object.keys(SUBJ);
 var S_ALL=G_KEYS.concat(Object.keys(SUBJ_MORE));
@@ -83,7 +102,9 @@ function encode(a){
     a.lvl?KEYS.map(function(k){return a.lvl[k]}):0,
     TKEYS.map(function(k){return a.ready[k]==null?'-':a.ready[k]}).join(''),
     TKEYS.indexOf(a.wishTrack),a.wishProg,Math.round(a.total/1000),a.bad?1:0,
-    KEYS.map(function(k){return a.focus.indexOf(k)>=0?1:0}).join('')];
+    KEYS.map(function(k){return a.focus.indexOf(k)>=0?1:0}).join(''),
+    a.slow.map(function(p){return KEYS.indexOf(p[0])+''+KEYS.indexOf(p[1])}).join(''),
+    ['card','pair','ready'].map(function(k){return a.pace[k]==null?-1:a.pace[k]})];
   return'KP2.'+b64e(JSON.stringify(arr));
 }
 function decode(code){
@@ -105,6 +126,9 @@ function decode(code){
         if(String(o[17]==null?'':o[17]).charAt(i)==='1')x.focus.push(k)});
       TKEYS.forEach(function(k,i){x.ready[k]=dig(o[12],i)});
       x.wishTrack=typeof o[13]==='number'&&TKEYS[o[13]]||'';
+      /* поля 18–19 появились в 0.2.0: трудные выборы и темп по частям (десятые доли секунды) */
+      x.slow=[];(String(o[18]==null?'':o[18]).match(/[0-5][0-5]/g)||[]).forEach(function(p){x.slow.push([KEYS[+p[0]],KEYS[+p[1]]])});
+      x.pace={};if(Array.isArray(o[19]))['card','pair','ready'].forEach(function(k,i){if(typeof o[19][i]==='number'&&o[19][i]>=0)x.pace[k]=o[19][i]});
       o=x;
     }
     var a=sanAttempt(o,'');if(a)a.via='code';return a;
@@ -154,7 +178,8 @@ function gaps(A,P){
   var G=[],t=ranked(A.tr),top=t[0],v=A.tr[P.track];
   function add(l,x){G.push({l:l,t:x})}
   if(A.bad)add('warn','Последняя попытка ненадёжная: выводы ниже стоит перепроверить после повторного теста.');
-  if(v<45)add('bad','Интерес к направлению «'+TR[P.track].n+'» сейчас низкий: '+v+'%. Без интереса подготовка превратится в принуждение. Сначала дайте попробовать направление на деле.');
+  var nc=A.focus.length&&A.focus.indexOf(TR[P.track].sc)<0?' В выборе из двух это направление не сравнивали: в первой части оно уступило лидерам.':'';
+  if(v<45)add('bad','Интерес к направлению «'+TR[P.track].n+'» сейчас низкий: '+v+'%.'+nc+' Без интереса подготовка превратится в принуждение. Сначала дайте попробовать направление на деле.');
   else if(top.k!==P.track&&top.v-v>=8)add('warn','Интерес к цели есть ('+v+'%), но сильнее тянет в «'+TR[top.k].n+'» ('+top.v+'%). Обсудите с ребёнком, чем его привлекает то направление.');
   else add('ok','Интерес к направлению выражен: '+v+'%.');
   if(A.wishProg&&A.wishProg!==P.id)add('warn','Сам ребёнок выбрал другое: «'+(A.wishName||TR[A.wishTrack]&&TR[A.wishTrack].n||'другое направление')+'». Без его согласия мотивации на подготовку может не хватить: поговорите, почему он так решил.');
@@ -187,6 +212,15 @@ function wishName(a,school){
   if(a.wishProg&&school){for(var i=0;i<school.programs.length;i++)if(school.programs[i].id===a.wishProg)return school.programs[i].title}
   return a.wishTrack?TR[a.wishTrack].n:'не знает';
 }
+/* Темп и трудные выборы: время на ответ записывается всегда, на сервер не уходит. */
+function paceText(A){
+  var L=[];
+  if(A.slow.length)L.push('Дольше всего ребёнок думал'+(A.slow.length>1?' в выборах':' в выборе')+': '+A.slow.map(function(p){return'«'+SC[p[0]].n+'» или «'+SC[p[1]].n+'» (выбрал первое)'}).join('; ')+'. Похоже, здесь оба занятия интересны ему почти одинаково.');
+  var sec=function(d){return(d/10).toFixed(1).replace('.',',')+' с'};
+  var pr=[['card','первая часть'],['pair','выбор из двух'],['ready','готовность']].filter(function(x){return A.pace[x[0]]!=null}).map(function(x){return x[1]+' '+sec(A.pace[x[0]])});
+  if(pr.length)L.push('Обычное время на ответ: '+pr.join(', ')+'.');
+  return L.join(' ');
+}
 function readyText(A){var r=TKEYS.filter(function(k){return A.ready[k]!=null}).map(function(k){return TR[k].n+' '+A.ready[k]});return r.length?r.join(', '):'не спрашивали'}
 function summary(A,V,school,target){
   var L=['Компас пятиклассника: '+A.name+', '+schoolLabel(A)+', '+A.grade+' класс. Попытка '+fmtDate(A.date)+(A.bad?' (ненадёжная)':'')];
@@ -196,6 +230,7 @@ function summary(A,V,school,target){
   var fc=KEYS.filter(function(k){return A.facet[k]!=null}).map(function(k){return SC[k].n+': '+FACETS[k][A.facet[k]]}).join('; ');if(fc)L.push('Внутри направлений ближе: '+fc);
   L.push('Любимые предметы: '+(A.fav.map(subjName).join(', ')||'не назвал')+'. Трудные: '+(A.hard.map(function(k){return subjName(k)+(A.why[k]!=null?' ('+whyOpts(k)[A.why[k]]+')':'')}).join(', ')||'не назвал'));
   L.push('Оценки со слов ребёнка: '+Object.keys(SUBJ).map(function(k){return SUBJ[k]+' '+(A.grades[k]||'?')}).join(', '));
+  var pt=paceText(A);if(pt)L.push(pt);
   L.push('Сам хочет: '+A.wishName);
   var P=target&&school?school.programs.filter(function(p){return p.id===target})[0]:null;
   L.push('Цель родителей: '+(P?P.title:'не выбрана'));

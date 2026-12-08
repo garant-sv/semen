@@ -138,3 +138,42 @@ test('в анкете школы 548 четыре программы 5 клас�
   assert.deepEqual(plain(cur.map((p) => p.id)), ['art', 'chin', 'math', 'it']);
   for (const p of cur) assert.ok(p.exams.length >= 3 && p.examsText && /^https:/.test(p.pres));
 });
+
+// Ссылка Семёна от 08.12.2026 (версия 0.1.0): «Задачи и логика» в выбор из двух не попали.
+const SEMYON = 'KP2.WzIsItCh0LXQvNGR0L0iLCJtc2stNTQ4LXppbGFydCIsNCwxNzk2NzQyNDIyLCIwMDQ1NTUiLCIzNDUiLCIxMDIiLCIxMC0iLCItLS0wLTAiLFs1OCwzMyw0Miw4MywzOCw3MV0sWzkyLDY3LDgzLDkyLDc1LDkyXSwiLS0tNS01IiwtMSwiIiwzMzEsMCwiMTAwMTAxIl0';
+
+test('несравненные направления не делятся пополам: 83% по карточкам не превращается в 42%', () => {
+  const a = K.decode(SEMYON);
+  assert.deepEqual(plain(a.focus), ['art', 'tech', 'media']);
+  assert.equal(a.pct.tech, 83);
+  assert.equal(a.pct.math, 52, 'было 42 = 83 / 2');
+  for (const k of ['lang', 'math', 'nat']) assert.ok(a.pct[k] <= a.pct.art, k + ' не выше самого слабого из сравненных');
+  assert.ok(a.pct.lang < a.pct.nat && a.pct.nat < a.pct.math, 'порядок по карточкам сохраняется');
+  assert.equal(a.tr.it, 74);
+  assert.deepEqual(plain(a.slow), []);
+  assert.deepEqual(plain(a.pace), {});
+  const g = plain(K.gaps(a, prog('math')));
+  assert.ok(!g.some((x) => /сейчас низкий/.test(x.t)));
+});
+
+test('трудные выборы и темп: записываются, переживают ссылку и попадают в сводку', () => {
+  const steps = [], ans = [], times = [];
+  for (const [scale] of K.CARDS) { steps.push({ type: 'card', scale }); ans.push(scale === 'tech' ? 3 : 2); times.push(3000); }
+  const F = ['tech', 'media', 'art', 'math'];
+  for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) {
+    steps.push({ type: 'pair', opts: [{ scale: F[i] }, { scale: F[j] }] }); ans.push(0);
+    times.push(F[i] === 'tech' && F[j] === 'media' ? 14000 : 4000);
+  }
+  const R = K.score(steps, ans, times);
+  assert.deepEqual(plain(R.slow), [['tech', 'media']]);
+  assert.deepEqual(plain(R.pace), { card: 30, pair: 40, ready: 0 });
+  for (const k of ['lang', 'nat']) assert.ok(R.pct[k] <= Math.min(...F.map((f) => R.pct[f])));
+  const a = K.sanAttempt({ name: 'Семён', schoolId: 'msk-548-zilart', grade: 4, date: 1796600000000, pct: R.pct, lvl: R.lvl, focus: R.focus, slow: R.slow, pace: R.pace, ready: R.ready, total: R.total }, '');
+  const code = K.encode(a);
+  assert.ok(code.length < 340, 'код длиной ' + code.length);
+  const b = K.decode(code);
+  assert.deepEqual(plain(b.slow), [['tech', 'media']]);
+  assert.deepEqual(plain(b.pace), plain(a.pace));
+  assert.deepEqual(plain(b.pct), plain(a.pct));
+  assert.match(K.paceText(b), /«Техника и программы» или «Видео, сцена, истории»/);
+});
